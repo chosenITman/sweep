@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omalanscan
+Comment=One line on what it does
+Exec=omalanscan %f
+Icon=omalanscan
+Terminal=false
+Categories=Utility;
+StartupWMClass=omalanscan
