@@ -39,7 +39,12 @@ void printUsage() {
         << "Wake-on-LAN options:\n"
         << "  --broadcast <ip>      Destination IPv4 broadcast address (default 255.255.255.255)\n"
         << "  --port <port>         Destination UDP port (default 9)\n"
-        << "  --json                Output machine-readable JSON\n";
+        << "  --json                Output machine-readable JSON\n\n"
+        << "Examples:\n"
+        << "  omalanscan scan > lan-scan.txt\n"
+        << "  omalanscan scan --json > lan-scan.json\n"
+        << "  omalanscan scan | tee lan-scan.log\n"
+        << "  omalanscan scan 192.168.1.0/24 --ports \"22, 80, Proxmox:8006\"\n";
 }
 
 QJsonObject hostToJson(const HostRecord &host) {
