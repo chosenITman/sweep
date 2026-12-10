@@ -11,14 +11,17 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QTcpServer>
 #include <QUdpSocket>
 #include <QtTest>
 
 #include "arp.h"
 #include "backend.h"
+#include "hostmodel.h"
 #include "netbios.h"
 #include "oui.h"
 #include "range.h"
+#include "scanner.h"
 #include "theme.h"
 #include "translator.h"
 #include "wol.h"
@@ -339,6 +342,140 @@ private slots:
         QByteArray received(static_cast<qsizetype>(listener.pendingDatagramSize()), Qt::Uninitialized);
         listener.readDatagram(received.data(), received.size());
         QCOMPARE(received, packet);
+    }
+
+    void hostModelSortsMergesAndFilters() {
+        using namespace omalanscan;
+
+        HostModel model;
+        HostFilterModel filter;
+        filter.setSourceModel(&model);
+
+        quint32 ip5 = 0, ip10 = 0, ip20 = 0;
+        QVERIFY(parseIpv4("192.0.2.5", &ip5));
+        QVERIFY(parseIpv4("192.0.2.10", &ip10));
+        QVERIFY(parseIpv4("192.0.2.20", &ip20));
+
+        // Insert out of order; HostModel must maintain numeric ascending IP order.
+        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, {}});
+        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, {}});
+        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, {}});
+
+        QCOMPARE(model.rowCount(), 3);
+        QCOMPARE(model.hostAt(0)->ip, QString("192.0.2.5"));
+        QCOMPARE(model.hostAt(1)->ip, QString("192.0.2.10"));
+        QCOMPARE(model.hostAt(2)->ip, QString("192.0.2.20"));
+
+        // Incremental enrichment merges into existing record without clobbering IP/latency.
+        HostRecord enrich;
+        enrich.ipValue = ip10;
+        enrich.hostname = "workstation";
+        enrich.mac = "BC:24:11:11:22:33";
+        enrich.vendor = "Proxmox Server Solutions GmbH";
+        enrich.services = {ServiceInfo {"SSH", 22, ""}, ServiceInfo {"RDP", 3389, ""}};
+        model.upsertHost(enrich);
+
+        QCOMPARE(model.rowCount(), 3);
+        const auto updated = model.hostAt(1);
+        QVERIFY(updated.has_value());
+        QCOMPARE(updated->ip, QString("192.0.2.10"));
+        QCOMPARE(updated->latencyMs, 4);
+        QCOMPARE(updated->hostname, QString("workstation"));
+        QCOMPARE(updated->serviceSummary(), QString("SSH, RDP"));
+
+        filter.setFilterText("rdp");
+        QCOMPARE(filter.count(), 1);
+        QCOMPARE(filter.get(0).value("ip").toString(), QString("192.0.2.10"));
+        QCOMPARE(filter.get(0).value("hasRdp").toBool(), true);
+        QCOMPARE(filter.get(0).value("hasHttp").toBool(), false);
+
+        filter.setFilterText("synology");
+        QCOMPARE(filter.count(), 1);
+        QCOMPARE(filter.get(0).value("ip").toString(), QString("192.0.2.20"));
+
+        filter.setFilterText("");
+        QCOMPARE(filter.count(), 3);
+    }
+
+    void scannerProbesLoopbackServicesAndCompletesScan() {
+        using namespace omalanscan;
+
+        QCOMPARE(extractHttpSummary("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n<html><head><title>Proxmox VE</title></head></html>"),
+                 QString("Proxmox VE"));
+        QCOMPARE(extractHttpSummary("HTTP/1.1 302 Found\r\nServer: Caddy\r\n\r\n"),
+                 QString("Caddy"));
+        QVERIFY(extractHttpSummary("").isEmpty());
+
+        // Start an ephemeral local TCP listener on 127.0.0.1 for offline service probe test.
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+        quint32 loopbackIp = 0;
+        QVERIFY(parseIpv4("127.0.0.1", &loopbackIp));
+
+        const QVector<QPair<QString, quint16>> ports = {
+            {QStringLiteral("TESTHTTP"), server.serverPort()},
+            {QStringLiteral("CLOSED"), 1},
+        };
+        const auto openServices = probeTcpServices(loopbackIp, ports, 500);
+        QCOMPARE(openServices.size(), 1);
+        QCOMPARE(openServices.first().name, QString("TESTHTTP"));
+        QCOMPARE(openServices.first().port, server.serverPort());
+
+        // Run a fast loopback-only end-to-end scan through Backend without touching the LAN.
+        QTemporaryDir dir;
+        const QString emptyArp = dir.filePath("arp");
+        QVERIFY(write(emptyArp, "IP address HW type Flags HW address Mask Device\n"));
+
+        ScanConfig cfg;
+        cfg.maxConcurrency = 2;
+        cfg.icmpTimeoutMs = 150;
+        cfg.connectTimeoutMs = 150;
+        cfg.probeServices = false;
+        cfg.resolveNames = false;
+        cfg.arpTablePath = emptyArp;
+
+        Backend backend;
+        backend.setScanConfig(cfg);
+        backend.setTargetRange("127.0.0.1/32");
+        backend.startScan();
+        QVERIFY(backend.scanning());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.scanning(), 5000);
+        QCOMPARE(backend.aliveCount(), 1);
+        QCOMPARE(backend.totalCount(), 1);
+        QCOMPARE(backend.progress(), 1.0);
+    }
+
+    void backendExportsCsvAtomicallyAndValidatesRange() {
+        using namespace omalanscan;
+
+        Backend backend;
+        backend.setTargetRange("not-a-valid-range");
+        backend.startScan();
+        QVERIFY(!backend.scanning());
+        QVERIFY(!backend.lastError().isEmpty());
+
+        quint32 ip1 = 0;
+        QVERIFY(parseIpv4("192.0.2.15", &ip1));
+        HostRecord host;
+        host.ipValue = ip1;
+        host.ip = "192.0.2.15";
+        host.hostname = "fileserver";
+        host.mac = "00:11:32:12:34:56";
+        host.vendor = "Acme, \"Inc.\"";
+        host.workgroup = "OFFICE";
+        host.latencyMs = 3;
+        host.services = {ServiceInfo {"HTTP", 80, "NAS"}, ServiceInfo {"SMB", 445, ""}};
+        backend.loadFixtureHosts({host});
+
+        QTemporaryDir dir;
+        const QString csvPath = dir.filePath("scan.csv");
+        QVERIFY(backend.exportCsvToFile(csvPath));
+
+        QFile csvFile(csvPath);
+        QVERIFY(csvFile.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString content = QString::fromUtf8(csvFile.readAll());
+        QVERIFY(content.startsWith("IP,Hostname,MAC,Vendor,Workgroup,LatencyMs,Services\n"));
+        QVERIFY(content.contains("192.0.2.15,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,\"HTTP, SMB\"\n"));
     }
 
     void themeFallsBack() {

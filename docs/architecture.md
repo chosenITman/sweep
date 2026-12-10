@@ -70,16 +70,16 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/oui.{h,cpp}` | Implemented (Step 1) | `OuiDatabase` (`loadFromFile`, `loadFromText`, `loadSystemDefault`, `loadBuiltinFallback`, `lookup`) | Streams `/usr/share/hwdata/oui.txt` (or `/usr/share/ieee-data/oui.txt`) line-by-line for `(base 16)` / `(hex)` entries and layers a built-in fallback table for common LAN/homelab vendors. |
 | `src/netbios.{h,cpp}` | Implemented (Step 1) | `NetBiosInfo`, `buildNetBiosStatusRequest`, `parseNetBiosStatusResponse`, `queryNetBiosName` | 50-byte RFC 1002 wildcard `NBSTAT` UDP/137 query over non-blocking POSIX socket + `poll()`. Extracts unique `0x00`/`0x20` host name and group `0x00` workgroup. |
 | `src/wol.{h,cpp}` | Implemented (Step 1) | `buildWakeOnLanPacket`, `sendWakeOnLan` | Builds exact 102-byte magic packet (`6x 0xFF` + `16x MAC`), broadcasts over POSIX UDP socket with `SO_BROADCAST` (default `255.255.255.255:9`). |
-| `src/scanner.{h,cpp}` | Planned (Step 2) | Multi-threaded discovery + service probes | Runs off GUI thread; cancellable via `std::atomic<bool>`. |
-| `src/hostmodel.{h,cpp}` | Planned (Step 2) | `QAbstractListModel` for live host list | Streams incremental updates to QML. |
-| `src/backend.{h,cpp}` | Scaffold (Step 2) | `QObject` orchestrating scans, actions, CSV export | Exposed to QML as `backend`. |
+| `src/scanner.{h,cpp}` | Implemented (Step 2) | `ScanConfig`, `defaultServicePorts`, `probeTcpServices`, `extractHttpSummary`, `Scanner` | Off-GUI-thread 3-phase worker pool (`std::thread` + `std::atomic<bool>` cancel): unprivileged ICMP echo + concurrent non-blocking TCP reachability (`poll()`), `/proc/net/arp` + OUI enrichment, reverse DNS + NetBIOS + multi-port TCP service probes + HTTP `<title>`/`Server` banner grab. |
+| `src/hostmodel.{h,cpp}` | Implemented (Step 2) | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | `QAbstractListModel` sorted ascending by `ipValue` with non-destructive `upsertHost` merging; `HostFilterModel` (`QSortFilterProxyModel`) provides live case-insensitive filtering across IP, hostname, MAC, vendor, workgroup, and services. |
+| `src/backend.{h,cpp}` | Implemented (Step 2) | `Backend` (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `statusMessage`, `hosts`; `startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsvToFile`, `loadFixtureHosts`) | Exposed to QML as `backend`. Launches external apps only on explicit user action (`QDesktopServices`, `remmina -c rdp://`, `xdg-terminal-exec ssh`). Writes CSV atomically via `QSaveFile` (`setDirectWriteFallback(false)`). |
 | `src/Main.qml` | Scaffold (Step 3) | Omarchy Material UI + shortcuts overlay | Verified with `qmllint`, offscreen QML test, and `omarchy agent look app`. |
 
 ## Milestones
 
 ### v1 — Lean Daily-Driver Scanner
 - [x] **Step 1:** Core native primitives (`range`, `arp`, `oui`, `netbios`, `wol`) + offline unit tests
-- [ ] **Step 2:** Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
+- [x] **Step 2:** Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
 - [ ] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`) + QML & visual look tests
 - [ ] **Step 4:** Local launcher install (`~/.local`) + real-LAN smoke test & final polish
 

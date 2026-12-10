@@ -4,7 +4,7 @@ A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspir
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** v1 in progress — Step 1 complete (native `range`, `arp`, `oui`, `netbios`, and `wol` primitives + unit tests). See [docs/architecture.md](docs/architecture.md) for module reference and milestone plan.
+> **Status:** v1 in progress — Steps 1 & 2 complete (core native primitives, parallel scanner, `HostModel`, `Backend`, host actions, and CSV export + tests). Next up: Step 3 (`Main.qml` UI). See [docs/architecture.md](docs/architecture.md) for module reference and milestone plan.
 
 ## Planned Features (v1)
 

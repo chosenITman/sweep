@@ -1,0 +1,645 @@
+#include "scanner.h"
+
+#include "arp.h"
+#include "netbios.h"
+#include "range.h"
+
+#include <QRegularExpression>
+
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+namespace omalanscan {
+
+namespace {
+
+using SteadyClock = std::chrono::steady_clock;
+
+quint16 internetChecksum(const unsigned char *data, size_t len) {
+    quint32 sum = 0;
+    size_t i = 0;
+    while (i + 1 < len) {
+        sum += (static_cast<quint32>(data[i]) << 8) | static_cast<quint32>(data[i + 1]);
+        i += 2;
+    }
+    if (i < len) {
+        sum += static_cast<quint32>(data[i]) << 8;
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xFFFFU) + (sum >> 16);
+    }
+    return static_cast<quint16>(~sum & 0xFFFFU);
+}
+
+// Sends a single unprivileged ICMP echo via SOCK_DGRAM/IPPROTO_ICMP.
+// Sets *supported = false if the kernel forbids unprivileged ping sockets.
+bool probeIcmp(quint32 ipv4HostOrder, int timeoutMs, int *latencyMs, bool *supported) {
+    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, IPPROTO_ICMP);
+    if (fd < 0) {
+        if (errno == EACCES || errno == EPERM || errno == EPROTONOSUPPORT || errno == EAFNOSUPPORT) {
+            *supported = false;
+        }
+        return false;
+    }
+
+    unsigned char packet[16] {};
+    const quint16 seq = static_cast<quint16>(ipv4HostOrder & 0xFFFFU);
+    packet[0] = 8; // ICMP_ECHO
+    packet[1] = 0;
+    packet[6] = static_cast<unsigned char>((seq >> 8) & 0xFFU);
+    packet[7] = static_cast<unsigned char>(seq & 0xFFU);
+    std::memcpy(packet + 8, "OMALSCAN", 8);
+    const quint16 csum = internetChecksum(packet, sizeof(packet));
+    packet[2] = static_cast<unsigned char>((csum >> 8) & 0xFFU);
+    packet[3] = static_cast<unsigned char>(csum & 0xFFU);
+
+    sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(ipv4HostOrder);
+
+    const auto start = SteadyClock::now();
+    const ssize_t sent = ::sendto(fd, packet, sizeof(packet), 0,
+                                  reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
+    if (sent != static_cast<ssize_t>(sizeof(packet))) {
+        ::close(fd);
+        return false;
+    }
+
+    pollfd pfd {};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    const int ready = ::poll(&pfd, 1, timeoutMs);
+    if (ready <= 0 || !(pfd.revents & POLLIN)) {
+        ::close(fd);
+        return false;
+    }
+
+    unsigned char reply[128];
+    sockaddr_in from {};
+    socklen_t fromLen = sizeof(from);
+    const ssize_t recvd = ::recvfrom(fd, reply, sizeof(reply), 0,
+                                     reinterpret_cast<sockaddr *>(&from), &fromLen);
+    ::close(fd);
+
+    if (recvd < 8 || from.sin_addr.s_addr != addr.sin_addr.s_addr || reply[0] != 0) {
+        return false;
+    }
+
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start);
+    *latencyMs = std::max(1, static_cast<int>(elapsed.count()));
+    return true;
+}
+
+// Probes several common TCP ports concurrently on one poll() call to detect live
+// hosts even when ICMP is blocked. Either a successful connect or a TCP RST
+// (ECONNREFUSED) proves the host is reachable on the network.
+bool probeTcpReachability(quint32 ipv4HostOrder, int timeoutMs, int *latencyMs,
+                          const std::atomic<bool> *cancel) {
+    static constexpr quint16 kReachabilityPorts[] = {80, 443, 22, 445, 3389, 139};
+    constexpr size_t kCount = sizeof(kReachabilityPorts) / sizeof(kReachabilityPorts[0]);
+
+    int fds[kCount];
+    pollfd pfds[kCount];
+    size_t active = 0;
+    const auto start = SteadyClock::now();
+
+    for (size_t i = 0; i < kCount; ++i) {
+        fds[i] = -1;
+        const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (fd < 0) {
+            continue;
+        }
+        sockaddr_in addr {};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(kReachabilityPorts[i]);
+        addr.sin_addr.s_addr = htonl(ipv4HostOrder);
+
+        const int rc = ::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
+        if (rc == 0) {
+            ::close(fd);
+            for (size_t j = 0; j < i; ++j) {
+                if (fds[j] >= 0) {
+                    ::close(fds[j]);
+                }
+            }
+            *latencyMs = 1;
+            return true;
+        }
+        if (errno == EINPROGRESS) {
+            fds[i] = fd;
+            pfds[active].fd = fd;
+            pfds[active].events = POLLOUT;
+            pfds[active].revents = 0;
+            ++active;
+        } else if (errno == ECONNREFUSED) {
+            ::close(fd);
+            for (size_t j = 0; j < i; ++j) {
+                if (fds[j] >= 0) {
+                    ::close(fds[j]);
+                }
+            }
+            *latencyMs = 1;
+            return true;
+        } else {
+            ::close(fd);
+        }
+    }
+
+    bool alive = false;
+    while (active > 0 && !alive && (!cancel || !cancel->load())) {
+        const auto elapsedMs = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start).count());
+        const int remaining = timeoutMs - elapsedMs;
+        if (remaining <= 0) {
+            break;
+        }
+        const int slice = std::min(remaining, 100);
+        const int ready = ::poll(pfds, static_cast<nfds_t>(active), slice);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            continue;
+        }
+
+        size_t nextActive = 0;
+        for (size_t i = 0; i < active; ++i) {
+            if (pfds[i].revents == 0) {
+                pfds[nextActive++] = pfds[i];
+                continue;
+            }
+            int soErr = 0;
+            socklen_t len = sizeof(soErr);
+            if (::getsockopt(pfds[i].fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0
+                && (soErr == 0 || soErr == ECONNREFUSED)) {
+                alive = true;
+                const auto doneMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    SteadyClock::now() - start);
+                *latencyMs = std::max(1, static_cast<int>(doneMs.count()));
+            }
+        }
+        active = nextActive;
+    }
+
+    for (size_t i = 0; i < kCount; ++i) {
+        if (fds[i] >= 0) {
+            ::close(fds[i]);
+        }
+    }
+    return alive;
+}
+
+QString resolveReverseDns(quint32 ipv4HostOrder) {
+    sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(ipv4HostOrder);
+
+    char host[NI_MAXHOST] {};
+    const int rc = ::getnameinfo(reinterpret_cast<const sockaddr *>(&addr), sizeof(addr),
+                                 host, sizeof(host), nullptr, 0, NI_NAMEREQD);
+    if (rc != 0) {
+        return {};
+    }
+    return QString::fromUtf8(host).trimmed();
+}
+
+QString grabHttpBanner(quint32 ipv4HostOrder, quint16 port, int timeoutMs) {
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+        return {};
+    }
+
+    sockaddr_in addr {};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(ipv4HostOrder);
+
+    const int rc = ::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
+    if (rc < 0 && errno != EINPROGRESS) {
+        ::close(fd);
+        return {};
+    }
+
+    pollfd pfd {};
+    pfd.fd = fd;
+    pfd.events = POLLOUT;
+    if (::poll(&pfd, 1, timeoutMs) <= 0) {
+        ::close(fd);
+        return {};
+    }
+
+    int soErr = 0;
+    socklen_t len = sizeof(soErr);
+    if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &len) != 0 || soErr != 0) {
+        ::close(fd);
+        return {};
+    }
+
+    const QByteArray req = "GET / HTTP/1.0\r\nHost: " + ipv4ToString(ipv4HostOrder).toLatin1()
+        + "\r\nUser-Agent: Omalanscan/0.1\r\nConnection: close\r\n\r\n";
+    if (::send(fd, req.constData(), static_cast<size_t>(req.size()), MSG_NOSIGNAL) <= 0) {
+        ::close(fd);
+        return {};
+    }
+
+    QByteArray response;
+    response.reserve(4096);
+    const auto start = SteadyClock::now();
+    while (response.size() < 4096) {
+        const auto elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start).count());
+        if (elapsed >= timeoutMs) {
+            break;
+        }
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        if (::poll(&pfd, 1, timeoutMs - elapsed) <= 0 || !(pfd.revents & POLLIN)) {
+            break;
+        }
+        char buf[1024];
+        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            break;
+        }
+        response.append(buf, static_cast<qsizetype>(n));
+    }
+    ::close(fd);
+
+    return extractHttpSummary(response);
+}
+
+} // namespace
+
+QVector<QPair<QString, quint16>> defaultServicePorts() {
+    return {
+        {QStringLiteral("HTTP"), 80},
+        {QStringLiteral("HTTPS"), 443},
+        {QStringLiteral("SSH"), 22},
+        {QStringLiteral("RDP"), 3389},
+        {QStringLiteral("SMB"), 445},
+        {QStringLiteral("VNC"), 5900},
+        {QStringLiteral("FTP"), 21},
+    };
+}
+
+QVector<ServiceInfo> probeTcpServices(quint32 ipv4HostOrder,
+                                      const QVector<QPair<QString, quint16>> &ports,
+                                      int timeoutMs,
+                                      const std::atomic<bool> *cancel) {
+    struct Pending {
+        int fd = -1;
+        QString name;
+        quint16 port = 0;
+        bool open = false;
+        bool done = false;
+    };
+
+    std::vector<Pending> probes;
+    probes.reserve(static_cast<size_t>(ports.size()));
+    const auto start = SteadyClock::now();
+
+    for (const auto &entry : ports) {
+        Pending p;
+        p.name = entry.first;
+        p.port = entry.second;
+
+        const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (fd < 0) {
+            continue;
+        }
+
+        sockaddr_in addr {};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(entry.second);
+        addr.sin_addr.s_addr = htonl(ipv4HostOrder);
+
+        const int rc = ::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof(addr));
+        if (rc == 0) {
+            ::close(fd);
+            p.open = true;
+            p.done = true;
+        } else if (errno == EINPROGRESS) {
+            p.fd = fd;
+        } else {
+            ::close(fd);
+            p.done = true;
+        }
+        probes.push_back(std::move(p));
+    }
+
+    std::vector<pollfd> pfds;
+    std::vector<size_t> indexMap;
+    while (!cancel || !cancel->load()) {
+        pfds.clear();
+        indexMap.clear();
+        for (size_t i = 0; i < probes.size(); ++i) {
+            if (!probes[i].done && probes[i].fd >= 0) {
+                pollfd pfd {};
+                pfd.fd = probes[i].fd;
+                pfd.events = POLLOUT;
+                pfds.push_back(pfd);
+                indexMap.push_back(i);
+            }
+        }
+        if (pfds.empty()) {
+            break;
+        }
+
+        const auto elapsed = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start).count());
+        const int remaining = timeoutMs - elapsed;
+        if (remaining <= 0) {
+            break;
+        }
+
+        const int ready = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), std::min(remaining, 100));
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            continue;
+        }
+
+        for (size_t i = 0; i < pfds.size(); ++i) {
+            if (pfds[i].revents == 0) {
+                continue;
+            }
+            Pending &p = probes[indexMap[i]];
+            int soErr = 0;
+            socklen_t len = sizeof(soErr);
+            if (::getsockopt(p.fd, SOL_SOCKET, SO_ERROR, &soErr, &len) == 0 && soErr == 0) {
+                p.open = true;
+            }
+            ::close(p.fd);
+            p.fd = -1;
+            p.done = true;
+        }
+    }
+
+    QVector<ServiceInfo> found;
+    for (Pending &p : probes) {
+        if (p.fd >= 0) {
+            ::close(p.fd);
+        }
+        if (p.open) {
+            found.append(ServiceInfo {p.name, p.port, {}});
+        }
+    }
+    return found;
+}
+
+QString extractHttpSummary(const QByteArray &rawHttp) {
+    if (rawHttp.isEmpty()) {
+        return {};
+    }
+    const QString text = QString::fromUtf8(rawHttp);
+
+    static const QRegularExpression titleRe(
+        QStringLiteral("<title[^>]*>([^<]{1,120})</title>"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto titleMatch = titleRe.match(text);
+    if (titleMatch.hasMatch()) {
+        const QString title = titleMatch.captured(1).simplified();
+        if (!title.isEmpty()) {
+            return title;
+        }
+    }
+
+    static const QRegularExpression serverRe(
+        QStringLiteral("(?m)^Server:\\s*([^\\r\\n]{1,80})"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto serverMatch = serverRe.match(text);
+    if (serverMatch.hasMatch()) {
+        return serverMatch.captured(1).trimmed();
+    }
+
+    return {};
+}
+
+Scanner::Scanner(QObject *parent)
+    : QObject(parent) {
+    qRegisterMetaType<omalanscan::ServiceInfo>("omalanscan::ServiceInfo");
+    qRegisterMetaType<omalanscan::HostRecord>("omalanscan::HostRecord");
+}
+
+Scanner::~Scanner() {
+    stop();
+}
+
+void Scanner::start(const QVector<quint32> &targets, const ScanConfig &config) {
+    stop();
+    if (!m_ouiLoaded) {
+        m_oui.loadSystemDefault();
+        m_ouiLoaded = true;
+    }
+
+    m_cancel.store(false);
+    m_running.store(true);
+    m_coordinator = std::thread(&Scanner::runScan, this, targets, config);
+}
+
+void Scanner::stop() {
+    m_cancel.store(true);
+    if (m_coordinator.joinable()) {
+        m_coordinator.join();
+    }
+    m_running.store(false);
+}
+
+void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
+    const int total = targets.size();
+    if (total == 0) {
+        m_running.store(false);
+        emit progressChanged(0, 0);
+        emit finished(false);
+        return;
+    }
+
+    std::atomic<int> nextIndex {0};
+    std::atomic<int> scanned {0};
+    std::atomic<bool> icmpSupported {true};
+    std::mutex aliveMutex;
+    QHash<quint32, HostRecord> alive;
+
+    const int workerCount = std::max(1, std::min(config.maxConcurrency, total));
+    std::vector<std::thread> workers;
+    workers.reserve(static_cast<size_t>(workerCount));
+
+    // Phase 1: Parallel host reachability (ICMP echo + non-blocking TCP probes).
+    for (int w = 0; w < workerCount; ++w) {
+        workers.emplace_back([&]() {
+            while (!m_cancel.load()) {
+                const int idx = nextIndex.fetch_add(1);
+                if (idx >= total) {
+                    break;
+                }
+                const quint32 ipVal = targets.at(idx);
+                int latency = -1;
+                bool reachable = false;
+
+                if (icmpSupported.load()) {
+                    bool supported = true;
+                    reachable = probeIcmp(ipVal, config.icmpTimeoutMs, &latency, &supported);
+                    if (!supported) {
+                        icmpSupported.store(false);
+                    }
+                }
+                if (!reachable && !m_cancel.load()) {
+                    reachable = probeTcpReachability(ipVal, config.connectTimeoutMs, &latency, &m_cancel);
+                }
+
+                if (reachable && !m_cancel.load()) {
+                    HostRecord rec;
+                    rec.ipValue = ipVal;
+                    rec.ip = ipv4ToString(ipVal);
+                    rec.latencyMs = latency;
+                    {
+                        std::lock_guard<std::mutex> lock(aliveMutex);
+                        alive.insert(ipVal, rec);
+                    }
+                    emit hostFound(rec);
+                }
+
+                const int done = scanned.fetch_add(1) + 1;
+                if (done == total || done % 4 == 0) {
+                    emit progressChanged(done, total);
+                }
+            }
+        });
+    }
+    for (std::thread &t : workers) {
+        t.join();
+    }
+
+    if (m_cancel.load()) {
+        m_running.store(false);
+        emit finished(true);
+        return;
+    }
+
+    // Phase 2: Read /proc/net/arp to attach MAC + OUI vendor and catch firewalled
+    // local neighbors that responded to ARP during Phase 1.
+    const QHash<quint32, ArpEntry> arpTable = readSystemArpTable(config.arpTablePath);
+    for (const quint32 ipVal : targets) {
+        const auto arpIt = arpTable.constFind(ipVal);
+        if (arpIt == arpTable.constEnd()) {
+            continue;
+        }
+        const bool existed = alive.contains(ipVal);
+        HostRecord &rec = alive[ipVal];
+        if (!existed) {
+            rec.ipValue = ipVal;
+            rec.ip = ipv4ToString(ipVal);
+        }
+        rec.mac = arpIt->mac;
+        rec.vendor = m_oui.lookup(rec.mac);
+        if (existed) {
+            emit hostUpdated(rec);
+        } else {
+            emit hostFound(rec);
+        }
+    }
+
+    // Phase 3: Parallel enrichment of alive hosts (reverse DNS, NetBIOS, services).
+    QVector<quint32> aliveIps = alive.keys().toVector();
+    std::sort(aliveIps.begin(), aliveIps.end());
+    std::atomic<int> enrichIdx {0};
+    const int enrichWorkers = std::max(1, std::min(32, static_cast<int>(aliveIps.size())));
+    const auto servicePorts = defaultServicePorts();
+
+    std::vector<std::thread> enrichPool;
+    enrichPool.reserve(static_cast<size_t>(enrichWorkers));
+    for (int w = 0; w < enrichWorkers; ++w) {
+        enrichPool.emplace_back([&]() {
+            while (!m_cancel.load()) {
+                const int idx = enrichIdx.fetch_add(1);
+                if (idx >= aliveIps.size()) {
+                    break;
+                }
+                const quint32 ipVal = aliveIps.at(idx);
+                HostRecord rec;
+                {
+                    std::lock_guard<std::mutex> lock(aliveMutex);
+                    rec = alive.value(ipVal);
+                }
+
+                if (config.resolveNames && !m_cancel.load()) {
+                    const QString rdns = resolveReverseDns(ipVal);
+                    if (!rdns.isEmpty()) {
+                        rec.hostname = rdns;
+                    }
+                    if (!m_cancel.load()) {
+                        const auto nb = queryNetBiosName(ipVal, config.netbiosTimeoutMs);
+                        if (nb.has_value()) {
+                            if (rec.hostname.isEmpty() && !nb->hostName.isEmpty()) {
+                                rec.hostname = nb->hostName;
+                            }
+                            if (!nb->workgroup.isEmpty()) {
+                                rec.workgroup = nb->workgroup;
+                            }
+                        }
+                    }
+                }
+
+                if (config.probeServices && !m_cancel.load()) {
+                    rec.services = probeTcpServices(ipVal, servicePorts, config.serviceTimeoutMs, &m_cancel);
+                    if (config.grabHttpTitles && !m_cancel.load()) {
+                        for (ServiceInfo &svc : rec.services) {
+                            if (svc.port == 80) {
+                                svc.detail = grabHttpBanner(ipVal, 80, config.serviceTimeoutMs);
+                            }
+                        }
+                    }
+                }
+
+                if (!m_cancel.load()) {
+                    emit hostUpdated(rec);
+                }
+            }
+        });
+    }
+    for (std::thread &t : enrichPool) {
+        t.join();
+    }
+
+    // Final ARP pass for any host whose MAC arrived during service probing.
+    if (!m_cancel.load()) {
+        const QHash<quint32, ArpEntry> finalArp = readSystemArpTable(config.arpTablePath);
+        for (const quint32 ipVal : aliveIps) {
+            const auto arpIt = finalArp.constFind(ipVal);
+            if (arpIt == finalArp.constEnd()) {
+                continue;
+            }
+            HostRecord rec = alive.value(ipVal);
+            if (rec.mac.isEmpty()) {
+                rec.mac = arpIt->mac;
+                rec.vendor = m_oui.lookup(rec.mac);
+                emit hostUpdated(rec);
+            }
+        }
+    }
+
+    const bool cancelled = m_cancel.load();
+    m_running.store(false);
+    emit progressChanged(total, total);
+    emit finished(cancelled);
+}
+
+} // namespace omalanscan
