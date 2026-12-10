@@ -14,16 +14,8 @@
 
 namespace omalanscan {
 
-QString FavoriteHost::key() const {
-    return !mac.isEmpty() ? mac : ip;
-}
-
-bool FavoriteHost::matches(const QString &otherIp, const QString &otherMac) const {
-    const QString normMac = normalizeMac(otherMac);
-    if (!mac.isEmpty() && !normMac.isEmpty()) {
-        return mac == normMac;
-    }
-    return !ip.isEmpty() && ip == otherIp;
+bool FavoriteHost::matches(const QString &otherIp) const {
+    return !ip.isEmpty() && ip == otherIp.trimmed();
 }
 
 QString FavoritesStore::defaultStoragePath() {
@@ -34,9 +26,9 @@ QString FavoritesStore::defaultStoragePath() {
 FavoritesStore::FavoritesStore(QString storagePath)
     : m_path(storagePath.isEmpty() ? defaultStoragePath() : std::move(storagePath)) {}
 
-int FavoritesStore::findIndex(const QString &ip, const QString &mac) const {
+int FavoritesStore::findIndex(const QString &ip) const {
     for (int i = 0; i < m_entries.size(); ++i) {
-        if (m_entries.at(i).matches(ip, mac)) {
+        if (m_entries.at(i).matches(ip)) {
             return i;
         }
     }
@@ -73,7 +65,7 @@ bool FavoritesStore::load() {
         if (!parseIpv4(fav.ip, &fav.ipValue)) {
             continue;
         }
-        if (findIndex(fav.ip, fav.mac) < 0) {
+        if (findIndex(fav.ip) < 0) {
             m_entries.append(fav);
         }
     }
@@ -118,12 +110,12 @@ bool FavoritesStore::save(QString *errorOut) const {
     return true;
 }
 
-bool FavoritesStore::isFavorite(const QString &ip, const QString &mac) const {
-    return findIndex(ip, mac) >= 0;
+bool FavoritesStore::isFavorite(const QString &ip) const {
+    return findIndex(ip) >= 0;
 }
 
 bool FavoritesStore::toggle(const HostRecord &record, QString *errorOut) {
-    const int idx = findIndex(record.ip, record.mac);
+    const int idx = findIndex(record.ip);
     bool added = false;
     if (idx >= 0) {
         m_entries.removeAt(idx);
@@ -144,7 +136,7 @@ bool FavoritesStore::toggle(const HostRecord &record, QString *errorOut) {
 }
 
 bool FavoritesStore::updateSeen(const HostRecord &record) {
-    const int idx = findIndex(record.ip, record.mac);
+    const int idx = findIndex(record.ip);
     if (idx < 0) {
         return false;
     }
@@ -152,11 +144,6 @@ bool FavoritesStore::updateSeen(const HostRecord &record) {
     FavoriteHost &fav = m_entries[idx];
     bool changed = false;
 
-    if (!record.ip.isEmpty() && fav.ip != record.ip) {
-        fav.ip = record.ip;
-        fav.ipValue = record.ipValue;
-        changed = true;
-    }
     const QString normMac = normalizeMac(record.mac);
     if (!normMac.isEmpty() && fav.mac != normMac) {
         fav.mac = normMac;

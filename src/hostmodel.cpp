@@ -195,22 +195,6 @@ bool HostModel::setFavoriteFlag(const QString &ip, bool favorite, bool removeIfO
     return false;
 }
 
-bool HostModel::removeByMac(const QString &mac, quint32 exceptIpValue) {
-    if (mac.isEmpty()) {
-        return false;
-    }
-    for (int i = 0; i < m_hosts.size(); ++i) {
-        if (m_hosts.at(i).mac == mac && m_hosts.at(i).ipValue != exceptIpValue) {
-            beginRemoveRows(QModelIndex(), i, i);
-            m_hosts.removeAt(i);
-            endRemoveRows();
-            emit countChanged();
-            return true;
-        }
-    }
-    return false;
-}
-
 std::optional<HostRecord> HostModel::hostAt(int row) const {
     if (row < 0 || row >= m_hosts.size()) {
         return std::nullopt;

@@ -489,64 +489,81 @@ private slots:
         QVERIFY(content.contains("192.0.2.15,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,\"HTTP, SMB\"\n"));
     }
 
-    void favoritesPersistSeedOfflineAndMatchByMac() {
+    void favoritesPersistSeedOfflineAndSupportSharedMac() {
         using namespace omalanscan;
 
         QTemporaryDir dir;
         const QString favPath = dir.filePath("favorites.json");
 
-        quint32 ipOld = 0, ipNew = 0;
-        QVERIFY(parseIpv4("192.0.2.40", &ipOld));
-        QVERIFY(parseIpv4("192.0.2.41", &ipNew));
+        quint32 ipA = 0, ipB = 0;
+        QVERIFY(parseIpv4("192.0.2.9", &ipA));
+        QVERIFY(parseIpv4("192.0.2.46", &ipB));
 
+        // Multi-IP server (e.g., NAS with two IPs on the same NIC/MAC) must keep
+        // both IPs as independent favorites without colliding or deleting each other.
         {
             Backend first(nullptr, favPath);
-            HostRecord nas;
-            nas.ipValue = ipOld;
-            nas.ip = "192.0.2.40";
-            nas.hostname = "backup-nas";
-            nas.mac = "00:11:32:aa:bb:cc";
-            nas.vendor = "Synology Incorporated";
-            nas.online = true;
-            first.loadFixtureHosts({nas});
+            HostRecord primary;
+            primary.ipValue = ipA;
+            primary.ip = "192.0.2.9";
+            primary.hostname = "nas-primary";
+            primary.mac = "00:11:32:aa:bb:cc";
+            primary.vendor = "Synology Incorporated";
+            primary.online = true;
 
-            QVERIFY(first.toggleFavorite("192.0.2.40"));
-            QCOMPARE(first.favoriteCount(), 1);
+            HostRecord alias;
+            alias.ipValue = ipB;
+            alias.ip = "192.0.2.46";
+            alias.hostname = "nas-apps";
+            alias.mac = "00:11:32:AA:BB:CC";
+            alias.vendor = "Synology Incorporated";
+            alias.online = true;
+
+            first.loadFixtureHosts({primary, alias});
+
+            QVERIFY(first.toggleFavorite("192.0.2.9"));
+            QVERIFY(first.toggleFavorite("192.0.2.46"));
+            QCOMPARE(first.favoriteCount(), 2);
             QVERIFY(QFileInfo::exists(favPath));
         }
 
-        // Reload in a fresh Backend: saved favorite seeds immediately as Offline.
+        // Reload in a fresh Backend: both saved favorites seed independently as Offline.
         Backend second(nullptr, favPath);
-        QCOMPARE(second.favoriteCount(), 1);
+        QCOMPARE(second.favoriteCount(), 2);
         QCOMPARE(second.aliveCount(), 0);
         auto *model = qobject_cast<HostFilterModel *>(second.hosts());
         QVERIFY(model);
-        QCOMPARE(model->count(), 1);
-        QCOMPARE(model->get(0).value("ip").toString(), QString("192.0.2.40"));
+        QCOMPARE(model->count(), 2);
+        QCOMPARE(model->get(0).value("ip").toString(), QString("192.0.2.9"));
         QCOMPARE(model->get(0).value("online").toBool(), false);
         QCOMPARE(model->get(0).value("favorite").toBool(), true);
+        QCOMPARE(model->get(1).value("ip").toString(), QString("192.0.2.46"));
+        QCOMPARE(model->get(1).value("online").toBool(), false);
+        QCOMPARE(model->get(1).value("favorite").toBool(), true);
 
-        // DHCP IP change with the same MAC updates the persisted favorite.
+        // Updating metadata for one IP updates only that entry, leaving its sibling intact.
         FavoritesStore store(favPath);
         QVERIFY(store.load());
-        HostRecord moved;
-        moved.ipValue = ipNew;
-        moved.ip = "192.0.2.41";
-        moved.mac = "00:11:32:AA:BB:CC";
-        moved.hostname = "backup-nas-new";
-        QVERIFY(store.isFavorite(moved.ip, moved.mac));
-        QVERIFY(store.updateSeen(moved));
+        HostRecord refreshed;
+        refreshed.ipValue = ipA;
+        refreshed.ip = "192.0.2.9";
+        refreshed.mac = "00:11:32:AA:BB:CC";
+        refreshed.hostname = "nas-primary-renamed";
+        QVERIFY(store.isFavorite("192.0.2.9"));
+        QVERIFY(store.isFavorite("192.0.2.46"));
+        QVERIFY(store.updateSeen(refreshed));
 
         FavoritesStore reloaded(favPath);
         QVERIFY(reloaded.load());
-        QCOMPARE(reloaded.entries().size(), 1);
-        QCOMPARE(reloaded.entries().first().ip, QString("192.0.2.41"));
-        QCOMPARE(reloaded.entries().first().hostname, QString("backup-nas-new"));
+        QCOMPARE(reloaded.entries().size(), 2);
+        QCOMPARE(reloaded.entries().at(0).hostname, QString("nas-primary-renamed"));
+        QCOMPARE(reloaded.entries().at(1).hostname, QString("nas-apps"));
 
-        // Unfavoriting an offline host removes it from both favorites and model.
-        QVERIFY(!second.toggleFavorite("192.0.2.40"));
-        QCOMPARE(second.favoriteCount(), 0);
-        QCOMPARE(model->count(), 0);
+        // Unfavoriting one offline host removes only that IP, keeping the sibling favorite.
+        QVERIFY(!second.toggleFavorite("192.0.2.9"));
+        QCOMPARE(second.favoriteCount(), 1);
+        QCOMPARE(model->count(), 1);
+        QCOMPARE(model->get(0).value("ip").toString(), QString("192.0.2.46"));
     }
 
     void themeFallsBack() {

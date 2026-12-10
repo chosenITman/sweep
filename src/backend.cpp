@@ -130,11 +130,8 @@ void Backend::seedOfflineFavorites() {
 
 void Backend::ingestDiscoveredHost(omalanscan::HostRecord record) {
     record.online = true;
-    if (m_favorites.isFavorite(record.ip, record.mac)) {
+    if (m_favorites.isFavorite(record.ip)) {
         record.favorite = true;
-        if (!record.mac.isEmpty()) {
-            m_hostModel.removeByMac(record.mac, record.ipValue);
-        }
         m_favorites.updateSeen(record);
     }
     m_hostModel.upsertHost(record);

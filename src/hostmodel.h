@@ -73,7 +73,6 @@ public:
     void clear();
     void upsertHost(const HostRecord &record);
     bool setFavoriteFlag(const QString &ip, bool favorite, bool removeIfOffline = false);
-    bool removeByMac(const QString &mac, quint32 exceptIpValue);
 
     const QVector<HostRecord> &records() const { return m_hosts; }
     std::optional<HostRecord> hostAt(int row) const;
