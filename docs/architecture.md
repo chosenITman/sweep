@@ -59,18 +59,29 @@ All tests must run offscreen with `bin/test` and must never touch the user's rea
 - **CSV export tests:** Proper quoting/escaping and atomic write to temp directory.
 - **Real QML window test:** Load `qrc:/Main.qml` with real `Theme`, `Translator`, and a fake/fixture `Backend`; drive filter, expand, copy, shortcuts overlay, and fail on any QML warning.
 
+## Implemented Modules (Reference for Agents & Contributors)
+
+All native networking modules live flat in `src/` under `namespace omalanscan` (auto-picked up by `CMakeLists.txt` via `file(GLOB ...)`):
+
+| Module | Status | Key Types & Functions | Notes / Invariants |
+| --- | --- | --- | --- |
+| `src/range.{h,cpp}` | Implemented (Step 1) | `LocalSubnet`, `RangeParseResult`, `ipv4ToString`, `parseIpv4`, `parseTargetRange`, `detectLocalSubnets` | Accepts single IPs, CIDR (`/32`, `/31` RFC 3021, `<= /30` skipping net/bcast), full/short dash ranges, comma lists. Returns sorted, deduplicated host-order `quint32` IPs; enforces `kDefaultMaxHosts` (4096). |
+| `src/arp.{h,cpp}` | Implemented (Step 1) | `ArpEntry`, `normalizeMac`, `parseArpTableText`, `readSystemArpTable` | Parses `/proc/net/arp`, requires `ATF_COM` (`0x2`) flag and non-zero MAC, normalizes MACs to uppercase `AA:BB:CC:DD:EE:FF`. Path is injectable for offline tests. |
+| `src/oui.{h,cpp}` | Implemented (Step 1) | `OuiDatabase` (`loadFromFile`, `loadFromText`, `loadSystemDefault`, `loadBuiltinFallback`, `lookup`) | Streams `/usr/share/hwdata/oui.txt` (or `/usr/share/ieee-data/oui.txt`) line-by-line for `(base 16)` / `(hex)` entries and layers a built-in fallback table for common LAN/homelab vendors. |
+| `src/netbios.{h,cpp}` | Implemented (Step 1) | `NetBiosInfo`, `buildNetBiosStatusRequest`, `parseNetBiosStatusResponse`, `queryNetBiosName` | 50-byte RFC 1002 wildcard `NBSTAT` UDP/137 query over non-blocking POSIX socket + `poll()`. Extracts unique `0x00`/`0x20` host name and group `0x00` workgroup. |
+| `src/wol.{h,cpp}` | Implemented (Step 1) | `buildWakeOnLanPacket`, `sendWakeOnLan` | Builds exact 102-byte magic packet (`6x 0xFF` + `16x MAC`), broadcasts over POSIX UDP socket with `SO_BROADCAST` (default `255.255.255.255:9`). |
+| `src/scanner.{h,cpp}` | Planned (Step 2) | Multi-threaded discovery + service probes | Runs off GUI thread; cancellable via `std::atomic<bool>`. |
+| `src/hostmodel.{h,cpp}` | Planned (Step 2) | `QAbstractListModel` for live host list | Streams incremental updates to QML. |
+| `src/backend.{h,cpp}` | Scaffold (Step 2) | `QObject` orchestrating scans, actions, CSV export | Exposed to QML as `backend`. |
+| `src/Main.qml` | Scaffold (Step 3) | Omarchy Material UI + shortcuts overlay | Verified with `qmllint`, offscreen QML test, and `omarchy agent look app`. |
+
 ## Milestones
 
 ### v1 — Lean Daily-Driver Scanner
-- Auto-detected local subnets + custom CIDR/range input
-- Native parallel ICMP + TCP reachability scanner
-- Native `/proc/net/arp` MAC lookup + OUI manufacturer table
-- Native reverse DNS + UDP NetBIOS name resolution
-- Common service detection (`HTTP`, `HTTPS`, `SSH`, `RDP`, `SMB`, `VNC`, `FTP`)
-- Expandable host rows + one-click/keyboard launchers + Wake-on-LAN
-- Live search filter + CSV export
-- Full unit + offscreen UI test suite, verified with `omarchy agent look app`
-- Installed in Omarchy app launcher (`cmake --install build --prefix ~/.local`)
+- [x] **Step 1:** Core native primitives (`range`, `arp`, `oui`, `netbios`, `wol`) + offline unit tests
+- [ ] **Step 2:** Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
+- [ ] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`) + QML & visual look tests
+- [ ] **Step 4:** Local launcher install (`~/.local`) + real-LAN smoke test & final polish
 
 ### v2 — Power Features
 - Persistent Favorites / saved hosts (with offline status and WoL)

@@ -11,11 +11,17 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QUdpSocket>
 #include <QtTest>
 
+#include "arp.h"
 #include "backend.h"
+#include "netbios.h"
+#include "oui.h"
+#include "range.h"
 #include "theme.h"
 #include "translator.h"
+#include "wol.h"
 
 namespace {
 
@@ -173,6 +179,166 @@ private slots:
         Backend backend;
         backend.primaryAction();
         QCOMPARE(backend.count(), 1);
+    }
+
+    void rangeParsesCidrDashAndSingle() {
+        using namespace omalanscan;
+
+        const auto cidr24 = parseTargetRange("192.0.2.0/24");
+        QVERIFY(cidr24.ok);
+        QCOMPARE(cidr24.hosts.size(), 254);
+        QCOMPARE(ipv4ToString(cidr24.hosts.first()), QString("192.0.2.1"));
+        QCOMPARE(ipv4ToString(cidr24.hosts.last()), QString("192.0.2.254"));
+
+        const auto cidr31 = parseTargetRange("198.51.100.4/31");
+        QVERIFY(cidr31.ok);
+        QCOMPARE(cidr31.hosts.size(), 2);
+        QCOMPARE(ipv4ToString(cidr31.hosts.at(0)), QString("198.51.100.4"));
+        QCOMPARE(ipv4ToString(cidr31.hosts.at(1)), QString("198.51.100.5"));
+
+        const auto cidr32 = parseTargetRange("203.0.113.7/32");
+        QVERIFY(cidr32.ok);
+        QCOMPARE(cidr32.hosts.size(), 1);
+        QCOMPARE(ipv4ToString(cidr32.hosts.first()), QString("203.0.113.7"));
+
+        // Short dash, full dash, single IP, and overlapping duplicates sort & deduplicate.
+        const auto combo = parseTargetRange("192.0.2.12, 192.0.2.10-12, 192.0.2.11-192.0.2.14");
+        QVERIFY(combo.ok);
+        QCOMPARE(combo.hosts.size(), 5);
+        QCOMPARE(ipv4ToString(combo.hosts.first()), QString("192.0.2.10"));
+        QCOMPARE(ipv4ToString(combo.hosts.last()), QString("192.0.2.14"));
+
+        QVERIFY(!parseTargetRange("").ok);
+        QVERIFY(!parseTargetRange("192.0.2.999").ok);
+        QVERIFY(!parseTargetRange("192.0.2.20-10").ok);
+        QVERIFY(!parseTargetRange("192.0.2.0/33").ok);
+        QVERIFY(!parseTargetRange("10.0.0.0/16", 4096).ok);
+    }
+
+    void arpParsesProcNetArpFixture() {
+        using namespace omalanscan;
+
+        QCOMPARE(normalizeMac("aa:bb:cc:dd:ee:ff"), QString("AA:BB:CC:DD:EE:FF"));
+        QCOMPARE(normalizeMac("AA-bb-CC-11-22-33"), QString("AA:BB:CC:11:22:33"));
+        QCOMPARE(normalizeMac("aabb.ccdd.eeff"), QString("AA:BB:CC:DD:EE:FF"));
+        QVERIFY(normalizeMac("00:00:00:00:00:00").isEmpty());
+        QVERIFY(normalizeMac("not-a-mac").isEmpty());
+
+        const QByteArray fixture =
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "192.0.2.1        0x1         0x2         aa:bb:cc:11:22:33     *        eth0\n"
+            "192.0.2.2        0x1         0x0         00:00:00:00:00:00     *        eth0\n"
+            "192.0.2.3        0x1         0x2         00:00:00:00:00:00     *        eth0\n"
+            "192.0.2.4        0x1         0x6         bc:24:11:aa:bb:cc     *        wlan0\n"
+            "malformed line\n";
+
+        QTemporaryDir dir;
+        const QString arpPath = dir.filePath("arp");
+        QVERIFY(write(arpPath, fixture));
+
+        const auto table = readSystemArpTable(arpPath);
+        QCOMPARE(table.size(), 2);
+
+        quint32 ip1 = 0, ip4 = 0;
+        QVERIFY(parseIpv4("192.0.2.1", &ip1));
+        QVERIFY(parseIpv4("192.0.2.4", &ip4));
+        QVERIFY(table.contains(ip1));
+        QCOMPARE(table.value(ip1).mac, QString("AA:BB:CC:11:22:33"));
+        QCOMPARE(table.value(ip1).interfaceName, QString("eth0"));
+        QVERIFY(table.contains(ip4));
+        QCOMPARE(table.value(ip4).mac, QString("BC:24:11:AA:BB:CC"));
+        QCOMPARE(table.value(ip4).interfaceName, QString("wlan0"));
+    }
+
+    void ouiLooksUpVendors() {
+        using namespace omalanscan;
+
+        const QString fixture =
+            "OUI/MA-L                                                    Organization\n"
+            "28-6F-B9   (hex)\t\tNokia Shanghai Bell Co., Ltd.\n"
+            "286FB9     (base 16)\t\tNokia Shanghai Bell Co., Ltd.\n"
+            "38-E2-CA   (hex)\t\tKatun Corporation\n";
+
+        OuiDatabase db;
+        QCOMPARE(db.loadFromText(fixture), 2);
+        QCOMPARE(db.lookup("28:6f:b9:01:02:03"), QString("Nokia Shanghai Bell Co., Ltd."));
+        QCOMPARE(db.lookup("38-E2-CA-AA-BB-CC"), QString("Katun Corporation"));
+        QCOMPARE(db.lookup("286f.b900.0001"), QString("Nokia Shanghai Bell Co., Ltd."));
+        QVERIFY(db.lookup("FF:FF:FF:00:00:01").isEmpty());
+
+        db.loadBuiltinFallback();
+        QCOMPARE(db.lookup("bc:24:11:00:11:22"), QString("Proxmox Server Solutions GmbH"));
+        QCOMPARE(db.lookup("b8:27:eb:12:34:56"), QString("Raspberry Pi Foundation"));
+    }
+
+    void netbiosBuildsRequestAndDecodesResponse() {
+        using namespace omalanscan;
+
+        const QByteArray req = buildNetBiosStatusRequest(0x4242);
+        QCOMPARE(req.size(), 50);
+        QCOMPARE(static_cast<unsigned char>(req.at(0)), 0x42U);
+        QCOMPARE(static_cast<unsigned char>(req.at(1)), 0x42U);
+        QCOMPARE(static_cast<unsigned char>(req.at(46)), 0x00U);
+        QCOMPARE(static_cast<unsigned char>(req.at(47)), 0x21U); // NBSTAT
+        QCOMPARE(static_cast<unsigned char>(req.at(49)), 0x01U); // IN
+
+        // Construct a synthetic NBSTAT response with two 18-byte name records:
+        // 1) "NAS-BOX        " suffix 0x00, unique (flags 0x0400)
+        // 2) "WORKGROUP      " suffix 0x00, group  (flags 0x8400)
+        QByteArray resp;
+        resp.append(char(0x42)).append(char(0x42)); // Transaction ID
+        resp.append(char(0x84)).append(char(0x00)); // Flags: response + authoritative
+        resp.append(char(0x00)).append(char(0x00)); // QDCOUNT = 0
+        resp.append(char(0x00)).append(char(0x01)); // ANCOUNT = 1
+        resp.append(4, '\x00');                     // NSCOUNT = 0, ARCOUNT = 0
+        resp.append(char(32));
+        resp.append("CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 32);
+        resp.append('\x00');
+        resp.append(char(0x00)).append(char(0x21)); // TYPE = NBSTAT
+        resp.append(char(0x00)).append(char(0x01)); // CLASS = IN
+        resp.append(4, '\x00');                     // TTL = 0
+        const quint16 rdLen = 1 + 2 * 18;
+        resp.append(char(0x00)).append(static_cast<char>(rdLen));
+        resp.append(char(2)); // NUM_NAMES = 2
+        resp.append("NAS-BOX        ", 15).append(char(0x00)).append(char(0x04)).append(char(0x00));
+        resp.append("WORKGROUP      ", 15).append(char(0x00)).append(char(0x84)).append(char(0x00));
+
+        NetBiosInfo info;
+        QVERIFY(parseNetBiosStatusResponse(resp, 0x4242, &info));
+        QCOMPARE(info.hostName, QString("NAS-BOX"));
+        QCOMPARE(info.workgroup, QString("WORKGROUP"));
+
+        // Reject mismatched transaction IDs and non-response packets.
+        QVERIFY(!parseNetBiosStatusResponse(resp, 0x9999, &info));
+        QVERIFY(!parseNetBiosStatusResponse(req, 0x4242, &info));
+    }
+
+    void wolBuildsValidMagicPacketAndSendsLoopback() {
+        using namespace omalanscan;
+
+        const QByteArray packet = buildWakeOnLanPacket("aa-bb-cc-dd-ee-ff");
+        QCOMPARE(packet.size(), 102);
+        for (int i = 0; i < 6; ++i) {
+            QCOMPARE(static_cast<unsigned char>(packet.at(i)), 0xFFU);
+        }
+        const QByteArray expectedMac = QByteArray::fromHex("AABBCCDDEEFF");
+        for (int i = 0; i < 16; ++i) {
+            QCOMPARE(packet.mid(6 + i * 6, 6), expectedMac);
+        }
+
+        QVERIFY(buildWakeOnLanPacket("00:00:00:00:00:00").isEmpty());
+        QVERIFY(buildWakeOnLanPacket("invalid").isEmpty());
+
+        // Verify UDP transmit locally on loopback without touching the LAN.
+        QUdpSocket listener;
+        QVERIFY(listener.bind(QHostAddress::LocalHost, 0));
+        QString err;
+        QVERIFY2(sendWakeOnLan("aa:bb:cc:dd:ee:ff", "127.0.0.1", listener.localPort(), &err),
+                 qPrintable(err));
+        QTRY_VERIFY(listener.hasPendingDatagrams());
+        QByteArray received(static_cast<qsizetype>(listener.pendingDatagramSize()), Qt::Uninitialized);
+        listener.readDatagram(received.data(), received.size());
+        QCOMPARE(received, packet);
     }
 
     void themeFallsBack() {
