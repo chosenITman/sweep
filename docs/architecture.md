@@ -8,8 +8,9 @@ Build a fast, lightweight, keyboard-friendly Linux desktop LAN scanner for Omarc
 
 Follows the standard Omarchy single-binary layout:
 
-- `src/main.cpp` — `QGuiApplication`, Material style, exposes `backend`, `theme`, and `translator` to QML, supports `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
-- `src/backend.{h,cpp}` — Orchestrates scans, exposes `Q_PROPERTY` state (`scanning`, `progress`, `targetRange`, `filterText`, `statusMessage`, host model) and `Q_INVOKABLE` actions (`startScan`, `stopScan`, `detectLocalSubnets`, `sendWakeOnLan`, `openService`, `exportCsv`).
+- `src/main.cpp` — `QGuiApplication`, Material style, exposes `backend`, `theme`, and `translator` to QML, supports `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
+- `src/backend.{h,cpp}` — Orchestrates scans, exposes `Q_PROPERTY` state (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `noticeKind`, `noticeArg`, `hosts`) and `Q_INVOKABLE` actions (`startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsv`, `exportCsvToFile`).
+- `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` — Abstract save dialog interface and native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus implementation (with owner-change cleanup and fake picker injection for tests).
 - `src/hostmodel.{h,cpp}` — `QAbstractListModel` (or `QSortFilterProxyModel` backed) holding discovered hosts with live updates as discovery, ARP, hostname, vendor, and port probes finish.
 - `src/range.{h,cpp}` — Parses CIDR (`192.168.1.0/24`), dash ranges (`192.168.1.1-254`), comma-separated targets, and single IPs into an ordered list of IPv4 addresses; auto-detects active non-loopback IPv4 subnets via `QNetworkInterface`.
 - `src/scanner.{h,cpp}` — Multi-threaded native C++ scanning engine running off the GUI thread, cleanly cancellable via `std::atomic<bool>`.
@@ -45,7 +46,7 @@ Triggered via row buttons, right-click context menu, or keyboard shortcuts:
 - **SMB:** Open `smb://<ip>` via `QDesktopServices::openUrl` (opens in Folio / default file manager)
 - **Wake-on-LAN:** Send native UDP magic packet to host's MAC address and show confirmation in the status bar
 - **Copy IP / Copy MAC / Copy Row:** Copy to clipboard via `QGuiApplication::clipboard()`
-- **Export CSV:** Save via `xdg-desktop-portal` (`PortalFilePicker` from Omacut) using atomic `QSaveFile` (`setDirectWriteFallback(false)`)
+- **Export CSV:** Save via `xdg-desktop-portal` (`PortalFilePicker` behind `FilePicker`) using atomic `QSaveFile` (`setDirectWriteFallback(false)`)
 
 ## Testing Strategy
 
@@ -74,7 +75,7 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/hostmodel.{h,cpp}` | Implemented (Step 2) | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | `QAbstractListModel` sorted ascending by `ipValue` with non-destructive `upsertHost` merging; `HostFilterModel` (`QSortFilterProxyModel`) provides live case-insensitive filtering across IP, hostname, MAC, vendor, workgroup, and services. |
 | `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` | Implemented (Step 3) | `FilePicker`, `PortalFilePicker` | Native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus picker with owner-change cleanup and injectable test fake. |
 | `src/backend.{h,cpp}` | Implemented (Steps 2–3) | `Backend` (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `noticeKind`, `noticeArg`, `hosts`; `startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsv`, `exportCsvToFile`, `loadFixtureHosts`, `loadDemoFixtures`) | Exposed to QML as `backend`. Launches external apps only on explicit user action (`QDesktopServices`, `remmina -c rdp://`, `xdg-terminal-exec ssh`). Writes CSV atomically via `QSaveFile` (`setDirectWriteFallback(false)`). Supports `--demo` CLI flag in `main.cpp` for synthetic RFC 5737 screenshots. |
-| `src/Main.qml` | Implemented (Step 3) | Single-window Omarchy Material UI + expandable host drawers + `?` shortcuts overlay | Follows `Theme` palette, Hyprland rounding (`theme.radius`), `Translator` live (`en.json`, `da.json`), and RTL mirroring. Single-key shortcuts disabled while typing in `rangeField`/`filterField`. |
+| `src/Main.qml` | Implemented (Steps 3–4) | Single-window Omarchy Material UI + expandable host drawers + `?` shortcuts overlay | Follows `Theme` palette, Hyprland rounding (`theme.radius`), `Translator` live (`en.json`, `da.json`), and RTL mirroring. Responsive tiled table (`showMacColumn` >= 860px, `showVendorColumn` >= 660px; hidden MAC/Vendor shown in expanded drawer; all cells use `Layout.minimumWidth: 0`, `clip: true`, `elide: Text.ElideRight`; regular-weight `Services` text). Single-key shortcuts disabled while typing in `rangeField`/`filterField`. |
 
 ## Milestones
 

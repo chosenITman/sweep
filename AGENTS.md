@@ -15,14 +15,16 @@ This repository is an Omarchy desktop application built from the `omarchy-make-a
    - Keep `src/` flat and compiler warnings clean.
    - Keep `src/i18n/en.json` and `src/i18n/da.json` in sync with all `qsTr()` / `tr()` strings.
 6. **No secrets in Git.** Never commit personal network captures, real LAN hostnames/MACs/IPs from a user's private network, tokens, or credentials. Use synthetic RFC 1918 / RFC 5737 test data in tests and README screenshots.
+7. **Keep documentation in sync.** Update `docs/architecture.md`, `README.md`, and module header doc comments alongside every functional or UI change so future agents and contributors always have an accurate reference.
 
 ## Development & Verification Loop
 
 1. Check QML with `/usr/lib/qt6/bin/qmllint --unqualified disable src/*.qml`.
 2. Build and run offscreen tests after each step: `bin/test -V`.
-3. Visually inspect the rendered app offscreen in dark, light, Danish, and Arabic:
-   - `omarchy agent look app -- ./build/omalanscan`
-   - `omarchy agent look app --theme catppuccin-latte -- ./build/omalanscan`
-   - `omarchy agent look app --language da -- ./build/omalanscan`
-   - `omarchy agent look app --language ar -- ./build/omalanscan`
+3. Visually inspect the rendered app offscreen in dark, light, narrow tiled, Danish, and Arabic (using `--demo` synthetic fixtures):
+   - `omarchy agent look app --keys "Down Return" -- ./build/omalanscan --demo`
+   - `omarchy agent look app --size 640x680 --keys "Down Return" -- ./build/omalanscan --demo`
+   - `omarchy agent look app --theme catppuccin-latte -- ./build/omalanscan --demo`
+   - `omarchy agent look app --language da -- ./build/omalanscan --demo`
+   - `omarchy agent look app --language ar -- ./build/omalanscan --demo`
 4. Install locally for launcher testing: `cmake --install build --prefix ~/.local`.
