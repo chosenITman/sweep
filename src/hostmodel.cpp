@@ -85,6 +85,10 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return host.hasService(QStringLiteral("FTP"));
     case HasMacRole:
         return !host.mac.isEmpty();
+    case OnlineRole:
+        return host.online;
+    case FavoriteRole:
+        return host.favorite;
     default:
         return {};
     }
@@ -109,6 +113,8 @@ QHash<int, QByteArray> HostModel::roleNames() const {
         {HasVncRole, "hasVnc"},
         {HasFtpRole, "hasFtp"},
         {HasMacRole, "hasMac"},
+        {OnlineRole, "online"},
+        {FavoriteRole, "favorite"},
     };
 }
 
@@ -147,6 +153,12 @@ void HostModel::upsertHost(const HostRecord &record) {
         if (record.latencyMs >= 0 && (existing.latencyMs < 0 || record.latencyMs < existing.latencyMs)) {
             existing.latencyMs = record.latencyMs;
         }
+        if (record.online) {
+            existing.online = true;
+        }
+        if (record.favorite) {
+            existing.favorite = true;
+        }
         if (!record.services.isEmpty()) {
             existing.services = record.services;
         }
@@ -159,6 +171,44 @@ void HostModel::upsertHost(const HostRecord &record) {
     m_hosts.insert(row, record);
     endInsertRows();
     emit countChanged();
+}
+
+bool HostModel::setFavoriteFlag(const QString &ip, bool favorite, bool removeIfOffline) {
+    for (int i = 0; i < m_hosts.size(); ++i) {
+        if (m_hosts.at(i).ip != ip) {
+            continue;
+        }
+        if (!favorite && removeIfOffline && !m_hosts.at(i).online) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_hosts.removeAt(i);
+            endRemoveRows();
+            emit countChanged();
+            return true;
+        }
+        if (m_hosts.at(i).favorite != favorite) {
+            m_hosts[i].favorite = favorite;
+            const QModelIndex idx = index(i);
+            emit dataChanged(idx, idx, {FavoriteRole});
+        }
+        return true;
+    }
+    return false;
+}
+
+bool HostModel::removeByMac(const QString &mac, quint32 exceptIpValue) {
+    if (mac.isEmpty()) {
+        return false;
+    }
+    for (int i = 0; i < m_hosts.size(); ++i) {
+        if (m_hosts.at(i).mac == mac && m_hosts.at(i).ipValue != exceptIpValue) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_hosts.removeAt(i);
+            endRemoveRows();
+            emit countChanged();
+            return true;
+        }
+    }
+    return false;
 }
 
 std::optional<HostRecord> HostModel::hostAt(int row) const {
@@ -201,18 +251,38 @@ void HostFilterModel::setFilterText(const QString &text) {
     emit countChanged();
 }
 
-bool HostFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const {
-    const QString needle = m_filterText.trimmed();
-    if (needle.isEmpty()) {
-        return true;
+void HostFilterModel::setFavoritesOnly(bool enabled) {
+    if (m_favoritesOnly == enabled) {
+        return;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+    m_favoritesOnly = enabled;
+    endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+    m_favoritesOnly = enabled;
+    invalidateFilter();
+#endif
+    emit favoritesOnlyChanged();
+    emit countChanged();
+}
 
+bool HostFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const {
     const QAbstractItemModel *src = sourceModel();
     if (!src) {
         return true;
     }
 
     const QModelIndex idx = src->index(sourceRow, 0, sourceParent);
+    if (m_favoritesOnly && !src->data(idx, HostModel::FavoriteRole).toBool()) {
+        return false;
+    }
+
+    const QString needle = m_filterText.trimmed();
+    if (needle.isEmpty()) {
+        return true;
+    }
+
     const auto matches = [&](int role) {
         return src->data(idx, role).toString().contains(needle, Qt::CaseInsensitive);
     };

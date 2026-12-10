@@ -14,22 +14,25 @@
 #include <QStandardPaths>
 #include <QUrl>
 
-Backend::Backend(omalanscan::FilePicker *filePicker, QObject *parent)
+Backend::Backend(omalanscan::FilePicker *filePicker, const QString &favoritesPath, QObject *parent)
     : QObject(parent)
     , m_filePicker(filePicker ? filePicker : new omalanscan::PortalFilePicker(this))
+    , m_favorites(favoritesPath)
     , m_hostModel(this)
     , m_filterModel(this)
     , m_scanner(this) {
     m_filterModel.setSourceModel(&m_hostModel);
 
     connect(&m_hostModel, &omalanscan::HostModel::countChanged, this, &Backend::aliveCountChanged);
+    connect(&m_hostModel, &QAbstractItemModel::dataChanged, this, &Backend::aliveCountChanged);
     connect(&m_filterModel, &omalanscan::HostFilterModel::filterTextChanged, this, &Backend::filterTextChanged);
+    connect(&m_filterModel, &omalanscan::HostFilterModel::favoritesOnlyChanged, this, &Backend::favoritesOnlyChanged);
 
     connect(&m_scanner, &omalanscan::Scanner::hostFound, this,
-            [this](const omalanscan::HostRecord &record) { m_hostModel.upsertHost(record); },
+            [this](const omalanscan::HostRecord &record) { ingestDiscoveredHost(record); },
             Qt::QueuedConnection);
     connect(&m_scanner, &omalanscan::Scanner::hostUpdated, this,
-            [this](const omalanscan::HostRecord &record) { m_hostModel.upsertHost(record); },
+            [this](const omalanscan::HostRecord &record) { ingestDiscoveredHost(record); },
             Qt::QueuedConnection);
     connect(&m_scanner, &omalanscan::Scanner::progressChanged, this,
             [this](int scanned, int total) {
@@ -46,6 +49,8 @@ Backend::Backend(omalanscan::FilePicker *filePicker, QObject *parent)
             },
             Qt::QueuedConnection);
 
+    m_favorites.load();
+    seedOfflineFavorites();
     refreshLocalSubnets();
 }
 
@@ -58,6 +63,24 @@ double Backend::progress() const {
         return 0.0;
     }
     return static_cast<double>(m_scannedCount) / static_cast<double>(m_totalCount);
+}
+
+int Backend::aliveCount() const {
+    int count = 0;
+    for (const auto &host : m_hostModel.records()) {
+        if (host.online) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void Backend::setFavoritesOnly(bool enabled) {
+    m_filterModel.setFavoritesOnly(enabled);
+}
+
+void Backend::toggleFavoritesOnly() {
+    setFavoritesOnly(!favoritesOnly());
 }
 
 void Backend::setTargetRange(const QString &range) {
@@ -87,6 +110,34 @@ void Backend::setNotice(const QString &kind, const QString &arg) {
     m_noticeKind = kind;
     m_noticeArg = arg;
     emit noticeChanged();
+}
+
+void Backend::seedOfflineFavorites() {
+    for (const auto &fav : m_favorites.entries()) {
+        omalanscan::HostRecord rec;
+        rec.ipValue = fav.ipValue;
+        rec.ip = fav.ip;
+        rec.hostname = fav.hostname;
+        rec.mac = fav.mac;
+        rec.vendor = fav.vendor;
+        rec.workgroup = fav.workgroup;
+        rec.latencyMs = -1;
+        rec.online = false;
+        rec.favorite = true;
+        m_hostModel.upsertHost(rec);
+    }
+}
+
+void Backend::ingestDiscoveredHost(omalanscan::HostRecord record) {
+    record.online = true;
+    if (m_favorites.isFavorite(record.ip, record.mac)) {
+        record.favorite = true;
+        if (!record.mac.isEmpty()) {
+            m_hostModel.removeByMac(record.mac, record.ipValue);
+        }
+        m_favorites.updateSeen(record);
+    }
+    m_hostModel.upsertHost(record);
 }
 
 void Backend::refreshLocalSubnets() {
@@ -121,6 +172,7 @@ void Backend::startScan() {
     setLastError({});
     setNotice({});
     m_hostModel.clear();
+    seedOfflineFavorites();
     m_scannedCount = 0;
     m_totalCount = parsed.hosts.size();
     m_scanning = true;
@@ -148,6 +200,26 @@ void Backend::toggleScan() {
     } else {
         startScan();
     }
+}
+
+bool Backend::toggleFavorite(const QString &ip) {
+    const auto host = m_hostModel.hostByIp(ip);
+    if (!host.has_value()) {
+        return false;
+    }
+
+    QString error;
+    const bool added = m_favorites.toggle(*host, &error);
+    if (!error.isEmpty()) {
+        setLastError(error);
+    } else {
+        setLastError({});
+    }
+
+    m_hostModel.setFavoriteFlag(ip, added, /*removeIfOffline=*/true);
+    emit favoriteCountChanged();
+    setNotice(added ? QStringLiteral("favorited") : QStringLiteral("unfavorited"), ip);
+    return added;
 }
 
 bool Backend::sendWakeOnLan(const QString &mac) {
@@ -303,7 +375,7 @@ void Backend::loadDemoFixtures() {
     setTargetRange(QStringLiteral("192.0.2.0/24"));
 
     auto makeHost = [](const char *ipStr, const char *name, const char *mac,
-                       const char *vendor, const char *wg, int ms,
+                       const char *vendor, const char *wg, int ms, bool online, bool favorite,
                        QVector<ServiceInfo> services) {
         HostRecord r;
         parseIpv4(QString::fromLatin1(ipStr), &r.ipValue);
@@ -313,20 +385,24 @@ void Backend::loadDemoFixtures() {
         r.vendor = QString::fromLatin1(vendor);
         r.workgroup = QString::fromLatin1(wg);
         r.latencyMs = ms;
+        r.online = online;
+        r.favorite = favorite;
         r.services = std::move(services);
         return r;
     };
 
     loadFixtureHosts({
-        makeHost("192.0.2.1", "gateway.lan", "74:83:C2:01:02:03", "Ubiquiti Inc", "", 1,
+        makeHost("192.0.2.1", "gateway.lan", "74:83:C2:01:02:03", "Ubiquiti Inc", "", 1, true, false,
                  {{"HTTPS", 443, ""}, {"SSH", 22, ""}}),
-        makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2,
+        makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2, true, true,
                  {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, ""}}),
-        makeHost("192.0.2.25", "nas-vault.lan", "00:11:32:AA:BB:CC", "Synology Incorporated", "OFFICE", 3,
+        makeHost("192.0.2.25", "nas-vault.lan", "00:11:32:AA:BB:CC", "Synology Incorporated", "OFFICE", 3, true, false,
                  {{"HTTP", 80, "DiskStation"}, {"SSH", 22, ""}, {"SMB", 445, ""}}),
-        makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4,
+        makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4, true, false,
                  {{"RDP", 3389, ""}, {"SMB", 445, ""}}),
-        makeHost("192.0.2.88", "pihole.lan", "B8:27:EB:77:88:99", "Raspberry Pi Foundation", "", 2,
+        makeHost("192.0.2.50", "backup-nas.lan", "00:11:32:DE:AD:BE", "Synology Incorporated", "OFFICE", -1, false, true,
+                 {}),
+        makeHost("192.0.2.88", "pihole.lan", "B8:27:EB:77:88:99", "Raspberry Pi Foundation", "", 2, true, false,
                  {{"HTTP", 80, "Pi-hole Admin"}, {"SSH", 22, ""}}),
     });
     m_scannedCount = 254;

@@ -63,6 +63,10 @@ ApplicationWindow {
             return qsTr("Copied %1").arg(backend.noticeArg)
         if (backend.noticeKind === "exported")
             return qsTr("Exported %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "favorited")
+            return qsTr("Saved %1 to favorites").arg(backend.noticeArg)
+        if (backend.noticeKind === "unfavorited")
+            return qsTr("Removed %1 from favorites").arg(backend.noticeArg)
         return qsTr("Ready")
     }
 
@@ -94,8 +98,22 @@ ApplicationWindow {
         }
     }
     Shortcut {
+        sequence: "S"
+        enabled: !win.typing && !help.opened && hostList.count > 0
+        onActivated: {
+            const host = win.currentHost()
+            if (host && host.ip)
+                backend.toggleFavorite(host.ip)
+        }
+    }
+    Shortcut {
+        sequence: "F"
+        enabled: !win.typing && !help.opened
+        onActivated: backend.toggleFavoritesOnly()
+    }
+    Shortcut {
         sequence: "Ctrl+E"
-        enabled: !help.opened && backend.aliveCount > 0
+        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportCsv()
     }
     Shortcut {
@@ -192,7 +210,7 @@ ApplicationWindow {
                         id: exportButton
                         objectName: "exportButton"
                         text: qsTr("Export CSV")
-                        enabled: backend.aliveCount > 0
+                        enabled: backend.aliveCount > 0 || backend.hosts.count > 0
                         Material.roundedScale: theme.radius
                         focusPolicy: Qt.NoFocus
                         onClicked: backend.exportCsv()
@@ -240,6 +258,23 @@ ApplicationWindow {
                     onAccepted: contentRoot.forceActiveFocus()
                 }
 
+                Button {
+                    id: favoritesFilterButton
+                    objectName: "favoritesFilterButton"
+                    text: backend.favoritesOnly ? qsTr("★ Favorites") : qsTr("☆ Favorites")
+                    highlighted: backend.favoritesOnly
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: backend.toggleFavoritesOnly()
+                    contentItem: Label {
+                        text: favoritesFilterButton.text
+                        font: favoritesFilterButton.font
+                        color: favoritesFilterButton.highlighted ? theme.accentForeground : theme.foreground
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
                 Label {
                     objectName: "hostCountLabel"
                     text: {
@@ -265,9 +300,9 @@ ApplicationWindow {
                     spacing: 12
 
                     Label {
-                        Layout.minimumWidth: 120
-                        Layout.preferredWidth: 120
-                        Layout.maximumWidth: 120
+                        Layout.minimumWidth: 140
+                        Layout.preferredWidth: 140
+                        Layout.maximumWidth: 140
                         text: qsTr("IP")
                         color: win.mutedColor
                         font.bold: true
@@ -372,6 +407,8 @@ ApplicationWindow {
                         required property var services
                         required property string serviceSummary
                         required property bool hasMac
+                        required property bool online
+                        required property bool favorite
 
                         readonly property bool selected: ListView.isCurrentItem
                         readonly property bool expanded: win.expandedIp === ip
@@ -420,16 +457,19 @@ ApplicationWindow {
                                         Layout.maximumWidth: 8
                                         Layout.preferredHeight: 8
                                         radius: 4
-                                        color: win.onlineColor
+                                        color: hostRow.online ? win.onlineColor : "transparent"
+                                        border.width: hostRow.online ? 0 : 2
+                                        border.color: win.mutedColor
                                     }
 
                                     Label {
-                                        Layout.minimumWidth: 112
-                                        Layout.preferredWidth: 112
-                                        Layout.maximumWidth: 112
-                                        text: hostRow.ip
+                                        Layout.minimumWidth: 132
+                                        Layout.preferredWidth: 132
+                                        Layout.maximumWidth: 132
+                                        text: hostRow.favorite ? "★ " + hostRow.ip : hostRow.ip
                                         font.family: "monospace"
                                         font.bold: true
+                                        color: hostRow.online ? (hostRow.favorite ? theme.accent : theme.foreground) : win.mutedColor
                                         elide: Text.ElideRight
                                         clip: true
                                     }
@@ -485,6 +525,8 @@ ApplicationWindow {
                                         text: {
                                             const lang = translator.language
                                             void lang
+                                            if (!hostRow.online)
+                                                return qsTr("Offline")
                                             return hostRow.latencyMs >= 0 ? qsTr("%1 ms").arg(hostRow.latencyMs) : "—"
                                         }
                                         color: win.mutedColor
@@ -553,6 +595,14 @@ ApplicationWindow {
                                     spacing: 8
 
                                     Button {
+                                        objectName: hostRow.expanded ? "favoriteButton" : ""
+                                        text: hostRow.favorite ? qsTr("★ Unfavorite") : qsTr("☆ Favorite")
+                                        Material.roundedScale: theme.radius
+                                        focusPolicy: Qt.NoFocus
+                                        onClicked: backend.toggleFavorite(hostRow.ip)
+                                    }
+
+                                    Button {
                                         text: qsTr("Copy IP")
                                         Material.roundedScale: theme.radius
                                         focusPolicy: Qt.NoFocus
@@ -598,7 +648,9 @@ ApplicationWindow {
                                 .arg(backend.targetRange)
                                 .arg(backend.scannedCount)
                                 .arg(backend.totalCount)
-                        if (backend.aliveCount > 0)
+                        if (backend.favoritesOnly && backend.filterText.length === 0)
+                            return qsTr("No favorite hosts yet — press S to save a host")
+                        if (backend.aliveCount > 0 || backend.favoriteCount > 0)
                             return qsTr("No hosts match your filter")
                         return qsTr("Press Space or click Scan to discover devices on your LAN")
                     }
@@ -671,6 +723,8 @@ ApplicationWindow {
                     { keys: "/", action: qsTr("Focus filter") },
                     { keys: "Up / Down", action: qsTr("Move selection") },
                     { keys: "Enter", action: qsTr("Expand or collapse host") },
+                    { keys: "S", action: qsTr("Toggle favorite on selected host") },
+                    { keys: "F", action: qsTr("Show favorites only") },
                     { keys: "W", action: qsTr("Send Wake-on-LAN to selected host") },
                     { keys: "C", action: qsTr("Copy selected IP address") },
                     { keys: "Ctrl+E", action: qsTr("Export results to CSV") },

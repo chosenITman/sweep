@@ -1,5 +1,6 @@
 #pragma once
 
+#include "favorites.h"
 #include "filepicker.h"
 #include "hostmodel.h"
 #include "scanner.h"
@@ -10,9 +11,9 @@
 #include <QVector>
 
 // Main QObject exposed to QML as `backend`.
-// Orchestrates off-thread LAN scans, exposes live filtered host results,
-// launches external host actions (HTTP/HTTPS, SSH, RDP, SMB, VNC, FTP),
-// sends native Wake-on-LAN packets, and writes atomic CSV exports.
+// Orchestrates off-thread LAN scans, manages persistent Favorites (including
+// offline status & Wake-on-LAN), exposes live filtered host results, launches
+// external host actions, and writes atomic CSV exports.
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
@@ -20,6 +21,8 @@ class Backend : public QObject {
     Q_PROPERTY(int scannedCount READ scannedCount NOTIFY progressChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY progressChanged)
     Q_PROPERTY(int aliveCount READ aliveCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
+    Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
     Q_PROPERTY(QStringList detectedSubnets READ detectedSubnets NOTIFY detectedSubnetsChanged)
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
@@ -29,14 +32,20 @@ class Backend : public QObject {
     Q_PROPERTY(QObject *hosts READ hosts CONSTANT)
 
 public:
-    explicit Backend(omalanscan::FilePicker *filePicker = nullptr, QObject *parent = nullptr);
+    explicit Backend(omalanscan::FilePicker *filePicker = nullptr,
+                     const QString &favoritesPath = {},
+                     QObject *parent = nullptr);
     ~Backend() override;
 
     bool scanning() const { return m_scanning; }
     double progress() const;
     int scannedCount() const { return m_scannedCount; }
     int totalCount() const { return m_totalCount; }
-    int aliveCount() const { return m_hostModel.rowCount(); }
+    int aliveCount() const;
+    int favoriteCount() const { return m_favorites.count(); }
+
+    bool favoritesOnly() const { return m_filterModel.favoritesOnly(); }
+    void setFavoritesOnly(bool enabled);
 
     QString targetRange() const { return m_targetRange; }
     void setTargetRange(const QString &range);
@@ -47,7 +56,8 @@ public:
     void setFilterText(const QString &text);
 
     QString lastError() const { return m_lastError; }
-    // Structured status keys translated live in QML ("", "complete", "stopped", "wol", "copied", "exported").
+    // Structured status keys translated live in QML:
+    // "", "complete", "stopped", "wol", "copied", "exported", "favorited", "unfavorited".
     QString noticeKind() const { return m_noticeKind; }
     QString noticeArg() const { return m_noticeArg; }
     QObject *hosts() { return &m_filterModel; }
@@ -57,6 +67,8 @@ public:
     Q_INVOKABLE void toggleScan();
     Q_INVOKABLE void refreshLocalSubnets();
 
+    Q_INVOKABLE bool toggleFavorite(const QString &ip);
+    Q_INVOKABLE void toggleFavoritesOnly();
     Q_INVOKABLE bool sendWakeOnLan(const QString &mac);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE bool openService(const QString &serviceName, const QString &ip, int port = 0);
@@ -72,6 +84,8 @@ signals:
     void scanningChanged();
     void progressChanged();
     void aliveCountChanged();
+    void favoriteCountChanged();
+    void favoritesOnlyChanged();
     void targetRangeChanged();
     void detectedSubnetsChanged();
     void filterTextChanged();
@@ -79,6 +93,8 @@ signals:
     void noticeChanged();
 
 private:
+    void seedOfflineFavorites();
+    void ingestDiscoveredHost(omalanscan::HostRecord record);
     void setLastError(const QString &error);
     void setNotice(const QString &kind, const QString &arg = {});
     static QString escapeCsvField(const QString &value);
@@ -93,6 +109,7 @@ private:
     QString m_noticeArg;
 
     omalanscan::FilePicker *m_filePicker = nullptr;
+    omalanscan::FavoritesStore m_favorites;
     omalanscan::ScanConfig m_scanConfig;
     omalanscan::HostModel m_hostModel;
     omalanscan::HostFilterModel m_filterModel;

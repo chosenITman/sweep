@@ -6,27 +6,28 @@ A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspir
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** **v1 complete** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and v2 roadmap.
+> **Status:** **v1 complete + v2.1 (Favorites)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
 
-## Features (v1)
+## Features
 
 - **Native interface & subnet auto-detection** plus custom CIDR or IP range input (`192.168.1.0/24`, `192.168.1.1-254`)
 - **Fast multi-threaded C++ discovery** using unprivileged Linux ICMP sockets and non-blocking TCP probes (detects hosts even when ICMP ping is blocked)
 - **MAC address & manufacturer lookup** read natively from Linux's ARP cache (`/proc/net/arp`) with OUI vendor resolution
 - **Hostname resolution** via reverse DNS (`getnameinfo`) and native UDP NetBIOS Name Service queries (port 137)
 - **Service detection** (`HTTP`, `HTTPS`, `SSH`, `RDP`, `SMB`, `VNC`, `FTP`) displayed per host
+- **Persistent Favorites / saved devices** (`~/.local/share/omalanscan/favorites.json`) with Online/Offline status across scans and Wake-on-LAN even when powered off
 - **One-click & keyboard actions:**
   - Open HTTP/HTTPS in default browser
   - Open SSH in terminal
   - Open RDP in Remmina (or configured RDP client)
   - Open SMB share in file manager
+  - Pin/unpin Favorites (`S`) and filter to Favorites (`F`)
   - Copy IP or MAC address
   - Send **Wake-on-LAN** magic packets natively over UDP
 - **Live search/filter** and **CSV export**
 
-## Planned Features (v2)
+## Remaining Planned Features (v2)
 
-- Favorites / saved devices (persistent list with offline status & Wake-on-LAN)
 - Custom port lists and scan profiles
 - Scan history and newly discovered host highlighting
 - mDNS / Bonjour service discovery
@@ -40,6 +41,8 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 | `/` | Focus filter bar |
 | `Up` / `Down` | Move selection |
 | `Enter` | Expand / collapse selected host drawer |
+| `S` | Save / remove selected host in Favorites |
+| `F` | Toggle Favorites-only view |
 | `W` | Send Wake-on-LAN to selected host |
 | `C` | Copy selected IP address |
 | `Ctrl+E` | Export scan results to CSV |

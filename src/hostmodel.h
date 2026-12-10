@@ -28,6 +28,8 @@ struct HostRecord {
     QString vendor;
     QString workgroup;
     int latencyMs = -1; // -1 if discovered via ARP/TCP without RTT sample.
+    bool online = true;
+    bool favorite = false;
     QVector<ServiceInfo> services;
 
     bool hasService(const QString &serviceName) const;
@@ -58,6 +60,8 @@ public:
         HasVncRole,
         HasFtpRole,
         HasMacRole,
+        OnlineRole,
+        FavoriteRole,
     };
 
     explicit HostModel(QObject *parent = nullptr);
@@ -68,6 +72,8 @@ public:
 
     void clear();
     void upsertHost(const HostRecord &record);
+    bool setFavoriteFlag(const QString &ip, bool favorite, bool removeIfOffline = false);
+    bool removeByMac(const QString &mac, quint32 exceptIpValue);
 
     const QVector<HostRecord> &records() const { return m_hosts; }
     std::optional<HostRecord> hostAt(int row) const;
@@ -87,6 +93,7 @@ private:
 class HostFilterModel : public QSortFilterProxyModel {
     Q_OBJECT
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
+    Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
 
 public:
@@ -94,12 +101,15 @@ public:
 
     QString filterText() const { return m_filterText; }
     void setFilterText(const QString &text);
+    bool favoritesOnly() const { return m_favoritesOnly; }
+    void setFavoritesOnly(bool enabled);
     int count() const { return rowCount(); }
 
     Q_INVOKABLE QVariantMap get(int proxyRow) const;
 
 signals:
     void filterTextChanged();
+    void favoritesOnlyChanged();
     void countChanged();
 
 protected:
@@ -107,6 +117,7 @@ protected:
 
 private:
     QString m_filterText;
+    bool m_favoritesOnly = false;
 };
 
 } // namespace omalanscan

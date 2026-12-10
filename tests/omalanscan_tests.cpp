@@ -18,6 +18,7 @@
 
 #include "arp.h"
 #include "backend.h"
+#include "favorites.h"
 #include "filepicker.h"
 #include "hostmodel.h"
 #include "netbios.h"
@@ -367,9 +368,9 @@ private slots:
         QVERIFY(parseIpv4("192.0.2.20", &ip20));
 
         // Insert out of order; HostModel must maintain numeric ascending IP order.
-        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, {}});
-        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, {}});
-        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, {}});
+        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, {}});
+        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, {}});
+        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, {}});
 
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.hostAt(0)->ip, QString("192.0.2.5"));
@@ -444,7 +445,7 @@ private slots:
         cfg.resolveNames = false;
         cfg.arpTablePath = emptyArp;
 
-        Backend backend;
+        Backend backend(nullptr, dir.filePath("favorites.json"));
         backend.setScanConfig(cfg);
         backend.setTargetRange("127.0.0.1/32");
         backend.startScan();
@@ -458,7 +459,8 @@ private slots:
     void backendExportsCsvAtomicallyAndValidatesRange() {
         using namespace omalanscan;
 
-        Backend backend;
+        QTemporaryDir dir;
+        Backend backend(nullptr, dir.filePath("favorites.json"));
         backend.setTargetRange("not-a-valid-range");
         backend.startScan();
         QVERIFY(!backend.scanning());
@@ -477,7 +479,6 @@ private slots:
         host.services = {ServiceInfo {"HTTP", 80, "NAS"}, ServiceInfo {"SMB", 445, ""}};
         backend.loadFixtureHosts({host});
 
-        QTemporaryDir dir;
         const QString csvPath = dir.filePath("scan.csv");
         QVERIFY(backend.exportCsvToFile(csvPath));
 
@@ -486,6 +487,66 @@ private slots:
         const QString content = QString::fromUtf8(csvFile.readAll());
         QVERIFY(content.startsWith("IP,Hostname,MAC,Vendor,Workgroup,LatencyMs,Services\n"));
         QVERIFY(content.contains("192.0.2.15,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,\"HTTP, SMB\"\n"));
+    }
+
+    void favoritesPersistSeedOfflineAndMatchByMac() {
+        using namespace omalanscan;
+
+        QTemporaryDir dir;
+        const QString favPath = dir.filePath("favorites.json");
+
+        quint32 ipOld = 0, ipNew = 0;
+        QVERIFY(parseIpv4("192.0.2.40", &ipOld));
+        QVERIFY(parseIpv4("192.0.2.41", &ipNew));
+
+        {
+            Backend first(nullptr, favPath);
+            HostRecord nas;
+            nas.ipValue = ipOld;
+            nas.ip = "192.0.2.40";
+            nas.hostname = "backup-nas";
+            nas.mac = "00:11:32:aa:bb:cc";
+            nas.vendor = "Synology Incorporated";
+            nas.online = true;
+            first.loadFixtureHosts({nas});
+
+            QVERIFY(first.toggleFavorite("192.0.2.40"));
+            QCOMPARE(first.favoriteCount(), 1);
+            QVERIFY(QFileInfo::exists(favPath));
+        }
+
+        // Reload in a fresh Backend: saved favorite seeds immediately as Offline.
+        Backend second(nullptr, favPath);
+        QCOMPARE(second.favoriteCount(), 1);
+        QCOMPARE(second.aliveCount(), 0);
+        auto *model = qobject_cast<HostFilterModel *>(second.hosts());
+        QVERIFY(model);
+        QCOMPARE(model->count(), 1);
+        QCOMPARE(model->get(0).value("ip").toString(), QString("192.0.2.40"));
+        QCOMPARE(model->get(0).value("online").toBool(), false);
+        QCOMPARE(model->get(0).value("favorite").toBool(), true);
+
+        // DHCP IP change with the same MAC updates the persisted favorite.
+        FavoritesStore store(favPath);
+        QVERIFY(store.load());
+        HostRecord moved;
+        moved.ipValue = ipNew;
+        moved.ip = "192.0.2.41";
+        moved.mac = "00:11:32:AA:BB:CC";
+        moved.hostname = "backup-nas-new";
+        QVERIFY(store.isFavorite(moved.ip, moved.mac));
+        QVERIFY(store.updateSeen(moved));
+
+        FavoritesStore reloaded(favPath);
+        QVERIFY(reloaded.load());
+        QCOMPARE(reloaded.entries().size(), 1);
+        QCOMPARE(reloaded.entries().first().ip, QString("192.0.2.41"));
+        QCOMPARE(reloaded.entries().first().hostname, QString("backup-nas-new"));
+
+        // Unfavoriting an offline host removes it from both favorites and model.
+        QVERIFY(!second.toggleFavorite("192.0.2.40"));
+        QCOMPARE(second.favoriteCount(), 0);
+        QCOMPARE(model->count(), 0);
     }
 
     void themeFallsBack() {
@@ -683,7 +744,7 @@ private slots:
         Theme theme(dir.path());
         FakeFilePicker picker;
         picker.pathToReturn = dir.filePath("exported.csv");
-        Backend backend(&picker);
+        Backend backend(&picker, dir.filePath("favorites.json"));
         backend.loadDemoFixtures();
 
         QQmlApplicationEngine engine;
@@ -705,7 +766,7 @@ private slots:
 
         auto *hostCount = item(window->contentItem(), "hostCountLabel");
         QVERIFY(hostCount);
-        QCOMPARE(hostCount->property("text").toString(), QString("5 hosts"));
+        QCOMPARE(hostCount->property("text").toString(), QString("6 hosts"));
 
         // The Scan button caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "scanButton");
@@ -724,6 +785,18 @@ private slots:
         QVERIFY(statusLabel);
         QCOMPARE(statusLabel->property("text").toString(), QString("Copied 192.0.2.10"));
 
+        // Press F to filter to favorites only (2 demo favorites: 1 online + 1 offline).
+        QTest::keyClick(window, 'f');
+        QTRY_COMPARE(hostCount->property("text").toString(), QString("2 hosts"));
+        QTest::keyClick(window, 'f');
+        QTRY_COMPARE(hostCount->property("text").toString(), QString("6 hosts"));
+
+        // Press S to toggle favorite on selected host and verify persistence count updates.
+        QTest::keyClick(window, 's');
+        QTRY_COMPARE(backend.favoriteCount(), 1);
+        QTest::keyClick(window, 's');
+        QTRY_COMPARE(backend.favoriteCount(), 0);
+
         // Focus filter with '/', type a query, and ensure single-key '?' does not open help while typing.
         QTest::keyClick(window, '/');
         auto *filterField = item(window->contentItem(), "filterField");
@@ -739,7 +812,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(item(window->contentItem(), "expandedDrawer") == nullptr);
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_COMPARE(hostCount->property("text").toString(), QString("5 hosts"));
+        QTRY_COMPARE(hostCount->property("text").toString(), QString("6 hosts"));
 
         // Ctrl+E exports CSV through the injected FilePicker.
         QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);

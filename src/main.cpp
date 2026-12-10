@@ -7,6 +7,7 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 
@@ -32,9 +33,11 @@ int main(int argc, char *argv[]) {
     Translator translator;
     app.installTranslator(&translator);
 
+    const bool demoMode = app.arguments().contains(QStringLiteral("--demo"));
+    QTemporaryDir demoDir;
     Theme theme;
-    Backend backend;
-    if (app.arguments().contains(QStringLiteral("--demo"))) {
+    Backend backend(nullptr, demoMode ? demoDir.filePath(QStringLiteral("favorites.json")) : QString());
+    if (demoMode) {
         backend.loadDemoFixtures();
     }
 
