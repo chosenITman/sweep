@@ -31,12 +31,53 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 
 ## Headless CLI (No Display Required)
 
+All CLI commands run on `QCoreApplication` with no display server needed (safe over SSH, cron, scripts, and AI agents). Commands exit `0` on success or `1` with errors on `stderr`.
+
+### Commands
+
+| Command | Description |
+| --- | --- |
+| `omalanscan` | Launch the desktop UI |
+| `omalanscan open` | Launch the desktop UI explicitly |
+| `omalanscan --demo` | Launch the desktop UI with synthetic RFC 5737 hosts |
+| `omalanscan scan [range] [options]` | Scan a subnet or IP range headlessly (defaults to active local subnet) |
+| `omalanscan subnets [--json]` | List active non-loopback IPv4 subnets |
+| `omalanscan wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
+| `omalanscan --help` / `-h` / `help` | Show CLI usage and options |
+| `omalanscan --version` / `-v` | Print version (`omalanscan 0.2.0`) |
+
+### `scan` Options
+
+| Option | Description |
+| --- | --- |
+| `--json` | Output machine-readable JSON (`range`, `totalTargets`, `aliveCount`, `hosts[]`) |
+| `--ports <spec>` | Custom TCP port list (e.g. `"22, 80, Proxmox:8006, Forgejo:3000"`) |
+| `--profile <name>` | Load target range and TCP ports from a saved profile in `profiles.json` |
+| `--no-mdns` | Skip RFC 6762 mDNS / Bonjour discovery |
+| `--no-services` | Skip TCP service port probing |
+| `--no-names` | Skip reverse DNS and NetBIOS hostname resolution |
+
+### `wol` Options
+
+| Option | Description |
+| --- | --- |
+| `--broadcast <ip>` | Destination IPv4 broadcast address (default `255.255.255.255`) |
+| `--port <port>` | Destination UDP port (default `9`) |
+| `--json` | Output machine-readable JSON (`ok`, `mac`, `broadcast`, `port`) |
+
+### Examples
+
 ```bash
 omalanscan subnets --json
-omalanscan scan 192.168.1.0/24 --json
+omalanscan scan                                  # formatted table to stdout
+omalanscan scan > lan-scan.txt                   # save table to text file
+omalanscan scan --json > lan-scan.json           # save JSON to file
+omalanscan scan | tee lan-scan.log               # view and save log simultaneously
+omalanscan scan >> lan-scan.log                  # append to existing log
 omalanscan scan --profile Homelab --json
 omalanscan scan 192.168.1.0/24 --ports "22, 80, Proxmox:8006"
-omalanscan wol AA:BB:CC:DD:EE:FF --json
+omalanscan scan 192.168.1.0/24 --no-mdns --no-services --json
+omalanscan wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
 ```
 
 ## Keyboard Shortcuts

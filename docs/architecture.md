@@ -49,6 +49,22 @@ Triggered via row buttons, right-click context menu, or keyboard shortcuts:
 - **Copy IP / Copy MAC / Copy Row:** Copy to clipboard via `QGuiApplication::clipboard()`
 - **Export CSV:** Save via `xdg-desktop-portal` (`PortalFilePicker` behind `FilePicker`) using atomic `QSaveFile` (`setDirectWriteFallback(false)`)
 
+## Headless CLI Specification (`src/cli.{h,cpp}`)
+
+Dispatched in `src/main.cpp` via `isCliInvocation(argc, argv)` **before** constructing `QGuiApplication`, so all CLI commands run purely on `QCoreApplication` with zero display-server dependency (`DISPLAY` and `WAYLAND_DISPLAY` unset). Exit code is `0` on success and `1` on error (messages on `stderr`).
+
+- **GUI entrypoints:** `omalanscan`, `omalanscan open`, `omalanscan --demo`
+- **Info commands:** `omalanscan --help` / `-h` / `help`, `omalanscan --version` / `-v`
+- **`omalanscan subnets [--json]`:** Lists active non-loopback IPv4 subnets (`interface`, `cidr`, `address`, `prefixLength`).
+- **`omalanscan scan [range] [options]`:**
+  - Positional `[range]` optional (falls back to `--profile` range, then first auto-detected local subnet).
+  - `--json`: Outputs `{ range, totalTargets, aliveCount, hosts: [{ ip, hostname, mac, vendor, workgroup, latencyMs, services: [{ name, port, detail }] }] }`.
+  - `--ports <spec>`: Custom TCP port list parsed by `parsePortList()`.
+  - `--profile <name>`: Loads saved `targetRange` and `portsSpec` from `ProfileStore` (explicit CLI `[range]` / `--ports` take precedence).
+  - `--no-mdns`, `--no-services`, `--no-names`: Disable respective Phase 3 enrichment steps.
+  - Standard shell redirection (`>`, `>>`, `| tee`) writes formatted tables or JSON cleanly to `.txt`/`.log`/`.json` files.
+- **`omalanscan wol <mac> [--broadcast <ip>] [--port <n>] [--json]`:** Sends a 102-byte Wake-on-LAN magic packet (defaults: `255.255.255.255:9`).
+
 ## Testing Strategy
 
 All tests must run offscreen with `bin/test` and must never touch the user's real LAN:
