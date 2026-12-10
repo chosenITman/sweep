@@ -5,10 +5,10 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
-    width: 960
+    width: 1080
     height: 680
-    minimumWidth: 640
-    minimumHeight: 460
+    minimumWidth: 760
+    minimumHeight: 480
     visible: true
     title: "Omalanscan"
     color: theme.background
@@ -19,54 +19,576 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus
+    readonly property color surfaceColor: theme.colors.lighter_background || theme.background
+    readonly property color borderColor: theme.colors.selection || theme.foreground
+    readonly property color mutedColor: Qt.alpha(theme.foreground, 0.72)
+    readonly property color errorColor: theme.colors.red || theme.accent
+    readonly property color onlineColor: theme.colors.green || theme.accent
 
-    Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
-    Shortcut { sequence: "Space"; onActivated: backend.primaryAction() }
+    property string expandedIp: ""
 
-    // Right-to-left languages mirror the window; the Translator sets the
-    // application's layout direction.
+    function currentHost() {
+        if (hostList.currentIndex < 0 || hostList.currentIndex >= hostList.count)
+            return null
+        return backend.hosts.get(hostList.currentIndex)
+    }
+
+    function toggleExpandCurrent() {
+        const host = currentHost()
+        if (!host || !host.ip)
+            return
+        win.expandedIp = (win.expandedIp === host.ip) ? "" : host.ip
+    }
+
+    function formattedStatus() {
+        const lang = translator.language
+        void lang
+        if (backend.lastError.length > 0)
+            return backend.lastError
+        if (backend.scanning)
+            return qsTr("Scanning %1… (%2/%3)")
+                .arg(backend.targetRange)
+                .arg(backend.scannedCount)
+                .arg(backend.totalCount)
+        if (backend.noticeKind === "complete")
+            return qsTr("Scan complete")
+        if (backend.noticeKind === "stopped")
+            return qsTr("Scan stopped")
+        if (backend.noticeKind === "wol")
+            return qsTr("Wake-on-LAN sent to %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "copied")
+            return qsTr("Copied %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "exported")
+            return qsTr("Exported %1").arg(backend.noticeArg)
+        return qsTr("Ready")
+    }
+
+    // Single-key shortcuts are disabled while a text field has focus so typing
+    // into the range or filter inputs never triggers actions.
+    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Q"; enabled: !win.typing && !help.opened; onActivated: Qt.quit() }
+    Shortcut { sequence: "Space"; enabled: !win.typing && !help.opened; onActivated: backend.toggleScan() }
+    Shortcut { sequence: "/"; enabled: !win.typing && !help.opened; onActivated: { filterField.forceActiveFocus(); filterField.selectAll() } }
+    Shortcut { sequence: "Up"; enabled: !win.typing && !help.opened && hostList.count > 0; onActivated: hostList.decrementCurrentIndex() }
+    Shortcut { sequence: "Down"; enabled: !win.typing && !help.opened && hostList.count > 0; onActivated: hostList.incrementCurrentIndex() }
+    Shortcut { sequence: "Return"; enabled: !win.typing && !help.opened && hostList.count > 0; onActivated: win.toggleExpandCurrent() }
+    Shortcut {
+        sequence: "W"
+        enabled: !win.typing && !help.opened && hostList.count > 0
+        onActivated: {
+            const host = win.currentHost()
+            if (host && host.hasMac)
+                backend.sendWakeOnLan(host.mac)
+        }
+    }
+    Shortcut {
+        sequence: "C"
+        enabled: !win.typing && !help.opened && hostList.count > 0
+        onActivated: {
+            const host = win.currentHost()
+            if (host && host.ip)
+                backend.copyText(host.ip)
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+E"
+        enabled: !help.opened && backend.aliveCount > 0
+        onActivated: backend.exportCsv()
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: !help.opened
+        onActivated: {
+            if (win.typing) {
+                contentRoot.forceActiveFocus()
+            } else if (win.expandedIp.length > 0) {
+                win.expandedIp = ""
+            } else if (backend.filterText.length > 0) {
+                backend.filterText = ""
+            }
+        }
+    }
+
     Item {
+        id: contentRoot
         anchors.fill: parent
+        focus: true
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        // The app's one job goes here.
         ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 24
+            anchors.fill: parent
+            spacing: 0
 
-            Label {
-                objectName: "count"
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("%Ln presses", "", backend.count)
-                font.pixelSize: 32
+            // Top scan controls bar.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 78
+                color: win.surfaceColor
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    anchors.topMargin: 8
+                    anchors.bottomMargin: 4
+                    spacing: 12
+
+                    TextField {
+                        id: rangeField
+                        objectName: "rangeField"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 220
+                        text: backend.targetRange
+                        placeholderText: qsTr("Target range (e.g. 192.168.1.0/24)")
+                        selectByMouse: true
+                        onTextEdited: backend.targetRange = text
+                        onAccepted: {
+                            backend.targetRange = text
+                            contentRoot.forceActiveFocus()
+                            backend.startScan()
+                        }
+                    }
+
+                    ComboBox {
+                        id: subnetPicker
+                        objectName: "subnetPicker"
+                        visible: backend.detectedSubnets.length > 1
+                        Layout.preferredWidth: 168
+                        model: backend.detectedSubnets
+                        Material.roundedScale: theme.radius
+                        onActivated: {
+                            backend.targetRange = currentText
+                            contentRoot.forceActiveFocus()
+                        }
+                    }
+
+                    Button {
+                        id: scanButton
+                        objectName: "scanButton"
+                        text: backend.scanning ? qsTr("Stop") : qsTr("Scan")
+                        highlighted: true
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        Layout.preferredWidth: 112
+                        onClicked: {
+                            backend.targetRange = rangeField.text
+                            contentRoot.forceActiveFocus()
+                            backend.toggleScan()
+                        }
+                        contentItem: Label {
+                            text: scanButton.text
+                            font: scanButton.font
+                            color: theme.accentForeground
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+
+                    Button {
+                        id: exportButton
+                        objectName: "exportButton"
+                        text: qsTr("Export CSV")
+                        enabled: backend.aliveCount > 0
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        onClicked: backend.exportCsv()
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: win.borderColor
+                    opacity: 0.45
+                }
             }
 
-            Button {
-                id: countButton
-                objectName: "countButton"
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Count")
-                highlighted: true
-                // Material.roundedScale isn't inherited, and takes a binding,
-                // not a literal number.
-                Material.roundedScale: theme.radius
-                focusPolicy: Qt.NoFocus
-                onClicked: backend.primaryAction()
-                // A highlighted button colors its caption by Material's own
-                // rule, not Material.foreground, so it can't read on every accent.
-                contentItem: Label {
-                    text: countButton.text
-                    font: countButton.font
-                    color: theme.accentForeground
+            // Thin scan progress bar directly below the scan bar.
+            ProgressBar {
+                objectName: "scanProgress"
+                Layout.fillWidth: true
+                Layout.preferredHeight: backend.scanning ? 4 : 0
+                visible: backend.scanning
+                from: 0
+                to: 1
+                value: backend.progress
+            }
+
+            // Live filter bar and host counter.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.topMargin: 8
+                Layout.bottomMargin: 8
+                spacing: 12
+
+                TextField {
+                    id: filterField
+                    objectName: "filterField"
+                    Layout.fillWidth: true
+                    text: backend.filterText
+                    placeholderText: qsTr("Filter hosts (IP, name, MAC, vendor, service)")
+                    selectByMouse: true
+                    onTextEdited: backend.filterText = text
+                    onAccepted: contentRoot.forceActiveFocus()
+                }
+
+                Label {
+                    objectName: "hostCountLabel"
+                    text: {
+                        const lang = translator.language
+                        void lang
+                        return qsTr("%Ln hosts", "", backend.hosts.count)
+                    }
+                    color: win.mutedColor
+                    font.bold: true
+                }
+            }
+
+            // Column headers.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                color: win.surfaceColor
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 28
+                    anchors.rightMargin: 20
+                    spacing: 12
+
+                    Label {
+                        Layout.preferredWidth: 132
+                        text: qsTr("IP")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 160
+                        text: qsTr("Hostname")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 152
+                        text: qsTr("MAC")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 180
+                        text: qsTr("Vendor")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 170
+                        text: qsTr("Services")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.preferredWidth: 56
+                        text: qsTr("Ping")
+                        color: win.mutedColor
+                        font.bold: true
+                        font.pixelSize: 12
+                        horizontalAlignment: Text.AlignRight
+                    }
+                }
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: win.borderColor
+                    opacity: 0.45
+                }
+            }
+
+            // Discovered host list + empty state.
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                ListView {
+                    id: hostList
+                    objectName: "hostList"
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    clip: true
+                    spacing: 4
+                    model: backend.hosts
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    delegate: Rectangle {
+                        id: hostRow
+                        required property int index
+                        required property string ip
+                        required property string hostname
+                        required property string mac
+                        required property string vendor
+                        required property string workgroup
+                        required property int latencyMs
+                        required property var services
+                        required property string serviceSummary
+                        required property bool hasMac
+
+                        readonly property bool selected: ListView.isCurrentItem
+                        readonly property bool expanded: win.expandedIp === ip
+
+                        width: ListView.view.width
+                        height: rowColumn.implicitHeight + 12
+                        radius: Math.min(4, theme.radius)
+                        color: selected ? win.borderColor : (index % 2 === 1 ? win.surfaceColor : "transparent")
+                        border.width: expanded ? 1 : 0
+                        border.color: theme.accent
+
+                        ColumnLayout {
+                            id: rowColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.topMargin: 6
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            spacing: 8
+
+                            // Primary host summary line.
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 32
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        hostList.currentIndex = hostRow.index
+                                        contentRoot.forceActiveFocus()
+                                    }
+                                    onDoubleClicked: {
+                                        hostList.currentIndex = hostRow.index
+                                        win.toggleExpandCurrent()
+                                    }
+                                }
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: 12
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 8
+                                        Layout.preferredHeight: 8
+                                        radius: 4
+                                        color: win.onlineColor
+                                    }
+
+                                    Label {
+                                        Layout.preferredWidth: 124
+                                        text: hostRow.ip
+                                        font.family: "monospace"
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 160
+                                        text: hostRow.hostname.length > 0 ? hostRow.hostname : "—"
+                                        color: hostRow.hostname.length > 0 ? theme.foreground : win.mutedColor
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.preferredWidth: 152
+                                        text: hostRow.mac.length > 0 ? hostRow.mac : "—"
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: hostRow.mac.length > 0 ? theme.foreground : win.mutedColor
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 180
+                                        text: hostRow.vendor.length > 0 ? hostRow.vendor : "—"
+                                        color: hostRow.vendor.length > 0 ? theme.foreground : win.mutedColor
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.preferredWidth: 170
+                                        text: hostRow.serviceSummary.length > 0 ? hostRow.serviceSummary : "—"
+                                        color: hostRow.serviceSummary.length > 0 ? theme.accent : win.mutedColor
+                                        font.bold: hostRow.serviceSummary.length > 0
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.preferredWidth: 56
+                                        text: {
+                                            const lang = translator.language
+                                            void lang
+                                            return hostRow.latencyMs >= 0 ? qsTr("%1 ms").arg(hostRow.latencyMs) : "—"
+                                        }
+                                        color: win.mutedColor
+                                        horizontalAlignment: Text.AlignRight
+                                    }
+                                }
+                            }
+
+                            // Expandable detail & one-click action drawer.
+                            ColumnLayout {
+                                objectName: hostRow.expanded ? "expandedDrawer" : ""
+                                visible: hostRow.expanded
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 20
+                                Layout.bottomMargin: 4
+                                spacing: 8
+
+                                Label {
+                                    visible: hostRow.workgroup.length > 0
+                                    text: qsTr("Workgroup: %1").arg(hostRow.workgroup)
+                                    color: win.mutedColor
+                                    font.pixelSize: 12
+                                }
+
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: hostRow.services
+                                        delegate: Button {
+                                            required property var modelData
+                                            text: modelData.detail && modelData.detail.length > 0
+                                                ? modelData.name + " :" + modelData.port + " (" + modelData.detail + ")"
+                                                : modelData.name + " :" + modelData.port
+                                            Material.roundedScale: theme.radius
+                                            focusPolicy: Qt.NoFocus
+                                            onClicked: backend.openService(modelData.name, hostRow.ip, modelData.port)
+                                        }
+                                    }
+
+                                    Label {
+                                        visible: !hostRow.services || hostRow.services.length === 0
+                                        text: qsTr("No open services detected")
+                                        color: win.mutedColor
+                                        font.pixelSize: 12
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Button {
+                                        text: qsTr("Copy IP")
+                                        Material.roundedScale: theme.radius
+                                        focusPolicy: Qt.NoFocus
+                                        onClicked: backend.copyText(hostRow.ip)
+                                    }
+
+                                    Button {
+                                        visible: hostRow.hasMac
+                                        text: qsTr("Copy MAC")
+                                        Material.roundedScale: theme.radius
+                                        focusPolicy: Qt.NoFocus
+                                        onClicked: backend.copyText(hostRow.mac)
+                                    }
+
+                                    Button {
+                                        visible: hostRow.hasMac
+                                        text: qsTr("Wake-on-LAN")
+                                        Material.roundedScale: theme.radius
+                                        focusPolicy: Qt.NoFocus
+                                        onClicked: backend.sendWakeOnLan(hostRow.mac)
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Empty state message so the pane is never blank.
+                Label {
+                    objectName: "emptyStateLabel"
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width - 64, 520)
+                    visible: hostList.count === 0
                     horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.pixelSize: 16
+                    text: {
+                        if (backend.scanning)
+                            return qsTr("Scanning %1… (%2/%3)")
+                                .arg(backend.targetRange)
+                                .arg(backend.scannedCount)
+                                .arg(backend.totalCount)
+                        if (backend.aliveCount > 0)
+                            return qsTr("No hosts match your filter")
+                        return qsTr("Press Space or click Scan to discover devices on your LAN")
+                    }
+                }
+            }
+
+            // Bottom status bar.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                color: win.surfaceColor
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 1
+                    color: win.borderColor
+                    opacity: 0.45
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 16
+                    spacing: 12
+
+                    Label {
+                        objectName: "statusLabel"
+                        Layout.fillWidth: true
+                        text: win.formattedStatus()
+                        color: backend.lastError.length > 0 ? win.errorColor : win.mutedColor
+                        horizontalAlignment: Text.AlignLeft
+                        elide: Text.ElideRight
+                        font.pixelSize: 12
+                    }
+
+                    Label {
+                        text: qsTr("? Shortcuts")
+                        color: win.mutedColor
+                        font.pixelSize: 12
+                    }
                 }
             }
         }
     }
 
+    // Keyboard shortcuts overlay.
     Popup {
         id: help
         objectName: "help"
@@ -76,21 +598,25 @@ ApplicationWindow {
         padding: 24
         background: Rectangle {
             color: theme.background
-            border.color: theme.colors.selection
+            border.color: win.borderColor
             radius: theme.radius
         }
 
         ColumnLayout {
             spacing: 8
-            // A popup is not an Item and doesn't inherit the window's
-            // mirroring, so its content opts in.
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
             Repeater {
                 model: [
-                    { keys: "Space", action: qsTr("Count one more") },
-                    { keys: "?", action: qsTr("Show or hide the shortcuts") },
+                    { keys: "Space", action: qsTr("Start or stop scan") },
+                    { keys: "/", action: qsTr("Focus filter") },
+                    { keys: "Up / Down", action: qsTr("Move selection") },
+                    { keys: "Enter", action: qsTr("Expand or collapse host") },
+                    { keys: "W", action: qsTr("Send Wake-on-LAN to selected host") },
+                    { keys: "C", action: qsTr("Copy selected IP address") },
+                    { keys: "Ctrl+E", action: qsTr("Export results to CSV") },
+                    { keys: "?", action: qsTr("Show or hide shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
                 delegate: RowLayout {
@@ -98,7 +624,7 @@ ApplicationWindow {
                     spacing: 24
 
                     Label {
-                        Layout.preferredWidth: 64
+                        Layout.preferredWidth: 84
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true

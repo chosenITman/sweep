@@ -72,15 +72,16 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/wol.{h,cpp}` | Implemented (Step 1) | `buildWakeOnLanPacket`, `sendWakeOnLan` | Builds exact 102-byte magic packet (`6x 0xFF` + `16x MAC`), broadcasts over POSIX UDP socket with `SO_BROADCAST` (default `255.255.255.255:9`). |
 | `src/scanner.{h,cpp}` | Implemented (Step 2) | `ScanConfig`, `defaultServicePorts`, `probeTcpServices`, `extractHttpSummary`, `Scanner` | Off-GUI-thread 3-phase worker pool (`std::thread` + `std::atomic<bool>` cancel): unprivileged ICMP echo + concurrent non-blocking TCP reachability (`poll()`), `/proc/net/arp` + OUI enrichment, reverse DNS + NetBIOS + multi-port TCP service probes + HTTP `<title>`/`Server` banner grab. |
 | `src/hostmodel.{h,cpp}` | Implemented (Step 2) | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | `QAbstractListModel` sorted ascending by `ipValue` with non-destructive `upsertHost` merging; `HostFilterModel` (`QSortFilterProxyModel`) provides live case-insensitive filtering across IP, hostname, MAC, vendor, workgroup, and services. |
-| `src/backend.{h,cpp}` | Implemented (Step 2) | `Backend` (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `statusMessage`, `hosts`; `startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsvToFile`, `loadFixtureHosts`) | Exposed to QML as `backend`. Launches external apps only on explicit user action (`QDesktopServices`, `remmina -c rdp://`, `xdg-terminal-exec ssh`). Writes CSV atomically via `QSaveFile` (`setDirectWriteFallback(false)`). |
-| `src/Main.qml` | Scaffold (Step 3) | Omarchy Material UI + shortcuts overlay | Verified with `qmllint`, offscreen QML test, and `omarchy agent look app`. |
+| `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` | Implemented (Step 3) | `FilePicker`, `PortalFilePicker` | Native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus picker with owner-change cleanup and injectable test fake. |
+| `src/backend.{h,cpp}` | Implemented (Steps 2–3) | `Backend` (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `noticeKind`, `noticeArg`, `hosts`; `startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsv`, `exportCsvToFile`, `loadFixtureHosts`, `loadDemoFixtures`) | Exposed to QML as `backend`. Launches external apps only on explicit user action (`QDesktopServices`, `remmina -c rdp://`, `xdg-terminal-exec ssh`). Writes CSV atomically via `QSaveFile` (`setDirectWriteFallback(false)`). Supports `--demo` CLI flag in `main.cpp` for synthetic RFC 5737 screenshots. |
+| `src/Main.qml` | Implemented (Step 3) | Single-window Omarchy Material UI + expandable host drawers + `?` shortcuts overlay | Follows `Theme` palette, Hyprland rounding (`theme.radius`), `Translator` live (`en.json`, `da.json`), and RTL mirroring. Single-key shortcuts disabled while typing in `rangeField`/`filterField`. |
 
 ## Milestones
 
 ### v1 — Lean Daily-Driver Scanner
 - [x] **Step 1:** Core native primitives (`range`, `arp`, `oui`, `netbios`, `wol`) + offline unit tests
 - [x] **Step 2:** Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
-- [ ] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`) + QML & visual look tests
+- [x] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`), portal CSV picker, QML & visual look tests
 - [ ] **Step 4:** Local launcher install (`~/.local`) + real-LAN smoke test & final polish
 
 ### v2 — Power Features

@@ -1,18 +1,22 @@
 #include "backend.h"
 
+#include "portalfilepicker.h"
 #include "range.h"
 #include "wol.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
 
-Backend::Backend(QObject *parent)
+Backend::Backend(omalanscan::FilePicker *filePicker, QObject *parent)
     : QObject(parent)
+    , m_filePicker(filePicker ? filePicker : new omalanscan::PortalFilePicker(this))
     , m_hostModel(this)
     , m_filterModel(this)
     , m_scanner(this) {
@@ -38,11 +42,7 @@ Backend::Backend(QObject *parent)
             [this](bool cancelled) {
                 m_scanning = false;
                 emit scanningChanged();
-                if (cancelled) {
-                    setStatusMessage(QStringLiteral("Scan stopped"));
-                } else {
-                    setStatusMessage(QStringLiteral("Scan complete"));
-                }
+                setNotice(cancelled ? QStringLiteral("stopped") : QStringLiteral("complete"));
             },
             Qt::QueuedConnection);
 
@@ -51,11 +51,6 @@ Backend::Backend(QObject *parent)
 
 Backend::~Backend() {
     m_scanner.stop();
-}
-
-void Backend::primaryAction() {
-    ++m_count;
-    emit countChanged();
 }
 
 double Backend::progress() const {
@@ -85,12 +80,13 @@ void Backend::setLastError(const QString &error) {
     emit lastErrorChanged();
 }
 
-void Backend::setStatusMessage(const QString &message) {
-    if (m_statusMessage == message) {
+void Backend::setNotice(const QString &kind, const QString &arg) {
+    if (m_noticeKind == kind && m_noticeArg == arg) {
         return;
     }
-    m_statusMessage = message;
-    emit statusMessageChanged();
+    m_noticeKind = kind;
+    m_noticeArg = arg;
+    emit noticeChanged();
 }
 
 void Backend::refreshLocalSubnets() {
@@ -119,18 +115,17 @@ void Backend::startScan() {
     const auto parsed = omalanscan::parseTargetRange(m_targetRange);
     if (!parsed.ok) {
         setLastError(parsed.error);
-        setStatusMessage(parsed.error);
         return;
     }
 
     setLastError({});
+    setNotice({});
     m_hostModel.clear();
     m_scannedCount = 0;
     m_totalCount = parsed.hosts.size();
     m_scanning = true;
     emit progressChanged();
     emit scanningChanged();
-    setStatusMessage(QStringLiteral("Scanning %1").arg(m_targetRange.trimmed()));
 
     m_scanner.start(parsed.hosts, m_scanConfig);
 }
@@ -143,7 +138,7 @@ void Backend::stopScan() {
     if (m_scanning) {
         m_scanning = false;
         emit scanningChanged();
-        setStatusMessage(QStringLiteral("Scan stopped"));
+        setNotice(QStringLiteral("stopped"));
     }
 }
 
@@ -159,11 +154,10 @@ bool Backend::sendWakeOnLan(const QString &mac) {
     QString error;
     if (!omalanscan::sendWakeOnLan(mac, QStringLiteral("255.255.255.255"), 9, &error)) {
         setLastError(error);
-        setStatusMessage(error);
         return false;
     }
     setLastError({});
-    setStatusMessage(QStringLiteral("Wake-on-LAN sent to %1").arg(mac));
+    setNotice(QStringLiteral("wol"), mac);
     return true;
 }
 
@@ -173,7 +167,8 @@ void Backend::copyText(const QString &text) {
     }
     if (QClipboard *clipboard = QGuiApplication::clipboard()) {
         clipboard->setText(text);
-        setStatusMessage(QStringLiteral("Copied %1").arg(text));
+        setLastError({});
+        setNotice(QStringLiteral("copied"), text);
     }
 }
 
@@ -226,6 +221,28 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
     return false;
 }
 
+void Backend::exportCsv() {
+    if (m_hostModel.rowCount() == 0) {
+        return;
+    }
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
+    const QString suggested = QStringLiteral("omalanscan-%1.csv").arg(stamp);
+    m_filePicker->saveFile(
+        QStringLiteral("Export CSV"),
+        suggested,
+        QStringLiteral("CSV files"),
+        QStringLiteral("*.csv"),
+        [this](const QString &path, const QString &error) {
+            if (!error.isEmpty()) {
+                setLastError(error);
+                return;
+            }
+            if (!path.isEmpty()) {
+                exportCsvToFile(path);
+            }
+        });
+}
+
 QString Backend::escapeCsvField(const QString &value) {
     if (!value.contains(',') && !value.contains('"') && !value.contains('\n') && !value.contains('\r')) {
         return value;
@@ -270,7 +287,7 @@ bool Backend::exportCsvToFile(const QString &filePath) {
     }
 
     setLastError({});
-    setStatusMessage(QStringLiteral("Exported CSV to %1").arg(filePath));
+    setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
     return true;
 }
 
@@ -279,4 +296,41 @@ void Backend::loadFixtureHosts(const QVector<omalanscan::HostRecord> &records) {
     for (const auto &rec : records) {
         m_hostModel.upsertHost(rec);
     }
+}
+
+void Backend::loadDemoFixtures() {
+    using namespace omalanscan;
+    setTargetRange(QStringLiteral("192.0.2.0/24"));
+
+    auto makeHost = [](const char *ipStr, const char *name, const char *mac,
+                       const char *vendor, const char *wg, int ms,
+                       QVector<ServiceInfo> services) {
+        HostRecord r;
+        parseIpv4(QString::fromLatin1(ipStr), &r.ipValue);
+        r.ip = QString::fromLatin1(ipStr);
+        r.hostname = QString::fromLatin1(name);
+        r.mac = QString::fromLatin1(mac);
+        r.vendor = QString::fromLatin1(vendor);
+        r.workgroup = QString::fromLatin1(wg);
+        r.latencyMs = ms;
+        r.services = std::move(services);
+        return r;
+    };
+
+    loadFixtureHosts({
+        makeHost("192.0.2.1", "gateway.lan", "74:83:C2:01:02:03", "Ubiquiti Inc", "", 1,
+                 {{"HTTPS", 443, ""}, {"SSH", 22, ""}}),
+        makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2,
+                 {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, ""}}),
+        makeHost("192.0.2.25", "nas-vault.lan", "00:11:32:AA:BB:CC", "Synology Incorporated", "OFFICE", 3,
+                 {{"HTTP", 80, "DiskStation"}, {"SSH", 22, ""}, {"SMB", 445, ""}}),
+        makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4,
+                 {{"RDP", 3389, ""}, {"SMB", 445, ""}}),
+        makeHost("192.0.2.88", "pihole.lan", "B8:27:EB:77:88:99", "Raspberry Pi Foundation", "", 2,
+                 {{"HTTP", 80, "Pi-hole Admin"}, {"SSH", 22, ""}}),
+    });
+    m_scannedCount = 254;
+    m_totalCount = 254;
+    emit progressChanged();
+    setNotice(QStringLiteral("complete"));
 }

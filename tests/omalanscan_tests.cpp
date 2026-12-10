@@ -1,3 +1,4 @@
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -17,6 +18,7 @@
 
 #include "arp.h"
 #include "backend.h"
+#include "filepicker.h"
 #include "hostmodel.h"
 #include "netbios.h"
 #include "oui.h"
@@ -170,6 +172,20 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
+class FakeFilePicker : public omalanscan::FilePicker {
+public:
+    QString pathToReturn;
+    int calls = 0;
+
+    void saveFile(const QString &, const QString &, const QString &, const QString &,
+                  std::function<void(const QString &path, const QString &error)> callback) override {
+        ++calls;
+        if (callback) {
+            callback(pathToReturn, {});
+        }
+    }
+};
+
 } // namespace
 
 class OmalanscanTests : public QObject {
@@ -177,12 +193,6 @@ class OmalanscanTests : public QObject {
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
-
-    void primaryActionCounts() {
-        Backend backend;
-        backend.primaryAction();
-        QCOMPARE(backend.count(), 1);
-    }
 
     void rangeParsesCidrDashAndSingle() {
         using namespace omalanscan;
@@ -671,7 +681,10 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend;
+        FakeFilePicker picker;
+        picker.pathToReturn = dir.filePath("exported.csv");
+        Backend backend(&picker);
+        backend.loadDemoFixtures();
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -690,21 +703,51 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
-        auto *count = item(window->contentItem(), "count");
-        QVERIFY(count);
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("1 press"));
-        QTest::keyClick(window, Qt::Key_Space);
-        QCOMPARE(count->property("text").toString(), QString("2 presses"));
-        QCOMPARE(backend.count(), 2);
+        auto *hostCount = item(window->contentItem(), "hostCountLabel");
+        QVERIFY(hostCount);
+        QCOMPARE(hostCount->property("text").toString(), QString("5 hosts"));
 
-        // The caption reads on the accent: black on the fallback yellow.
-        auto *button = item(window->contentItem(), "countButton");
+        // The Scan button caption reads on the accent: black on the fallback yellow.
+        auto *button = item(window->contentItem(), "scanButton");
         QVERIFY(button);
         QCOMPARE(button->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(),
                  theme.accentForeground());
 
+        // Move selection down to the second host (192.0.2.10), expand it, and copy its IP.
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(item(window->contentItem(), "expandedDrawer") != nullptr);
+
+        QTest::keyClick(window, 'c');
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("192.0.2.10"));
+        auto *statusLabel = item(window->contentItem(), "statusLabel");
+        QVERIFY(statusLabel);
+        QCOMPARE(statusLabel->property("text").toString(), QString("Copied 192.0.2.10"));
+
+        // Focus filter with '/', type a query, and ensure single-key '?' does not open help while typing.
+        QTest::keyClick(window, '/');
+        auto *filterField = item(window->contentItem(), "filterField");
+        QVERIFY(filterField);
+        QTRY_VERIFY(filterField->property("activeFocus").toBool());
+        for (const char ch : QByteArray("proxmox"))
+            QTest::keyClick(window, ch);
+        QTRY_COMPARE(hostCount->property("text").toString(), QString("1 host"));
+
+        // Escape unfocuses filter, second Escape collapses expanded row, third clears filter.
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!filterField->property("activeFocus").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item(window->contentItem(), "expandedDrawer") == nullptr);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(hostCount->property("text").toString(), QString("5 hosts"));
+
+        // Ctrl+E exports CSV through the injected FilePicker.
+        QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+        QCOMPARE(picker.calls, 1);
+        QVERIFY(QFileInfo::exists(picker.pathToReturn));
+
         auto *help = window->findChild<QObject *>("help");
+        QVERIFY(help);
         QTest::keyClick(window, '?');
         QTRY_VERIFY(help->property("opened").toBool());
         // A Material popup animates out: `opened` drops at once, `visible` after.

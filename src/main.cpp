@@ -34,6 +34,9 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
+    if (app.arguments().contains(QStringLiteral("--demo"))) {
+        backend.loadDemoFixtures();
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

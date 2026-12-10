@@ -1,5 +1,6 @@
 #pragma once
 
+#include "filepicker.h"
 #include "hostmodel.h"
 #include "scanner.h"
 
@@ -14,7 +15,6 @@
 // sends native Wake-on-LAN packets, and writes atomic CSV exports.
 class Backend : public QObject {
     Q_OBJECT
-    Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(int scannedCount READ scannedCount NOTIFY progressChanged)
@@ -24,16 +24,13 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList detectedSubnets READ detectedSubnets NOTIFY detectedSubnetsChanged)
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
-    Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusMessageChanged)
+    Q_PROPERTY(QString noticeKind READ noticeKind NOTIFY noticeChanged)
+    Q_PROPERTY(QString noticeArg READ noticeArg NOTIFY noticeChanged)
     Q_PROPERTY(QObject *hosts READ hosts CONSTANT)
 
 public:
-    explicit Backend(QObject *parent = nullptr);
+    explicit Backend(omalanscan::FilePicker *filePicker = nullptr, QObject *parent = nullptr);
     ~Backend() override;
-
-    // Scaffold compatibility until Step 3 replaces Main.qml.
-    int count() const { return m_count; }
-    Q_INVOKABLE void primaryAction();
 
     bool scanning() const { return m_scanning; }
     double progress() const;
@@ -50,7 +47,9 @@ public:
     void setFilterText(const QString &text);
 
     QString lastError() const { return m_lastError; }
-    QString statusMessage() const { return m_statusMessage; }
+    // Structured status keys translated live in QML ("", "complete", "stopped", "wol", "copied", "exported").
+    QString noticeKind() const { return m_noticeKind; }
+    QString noticeArg() const { return m_noticeArg; }
     QObject *hosts() { return &m_filterModel; }
 
     Q_INVOKABLE void startScan();
@@ -61,14 +60,15 @@ public:
     Q_INVOKABLE bool sendWakeOnLan(const QString &mac);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE bool openService(const QString &serviceName, const QString &ip, int port = 0);
+    Q_INVOKABLE void exportCsv();
     Q_INVOKABLE bool exportCsvToFile(const QString &filePath);
 
-    // Populates the model directly for offline tests and offscreen UI captures.
+    // Populates the model directly for offline tests and --demo visual captures.
     void loadFixtureHosts(const QVector<omalanscan::HostRecord> &records);
+    void loadDemoFixtures();
     void setScanConfig(const omalanscan::ScanConfig &config) { m_scanConfig = config; }
 
 signals:
-    void countChanged();
     void scanningChanged();
     void progressChanged();
     void aliveCountChanged();
@@ -76,22 +76,23 @@ signals:
     void detectedSubnetsChanged();
     void filterTextChanged();
     void lastErrorChanged();
-    void statusMessageChanged();
+    void noticeChanged();
 
 private:
     void setLastError(const QString &error);
-    void setStatusMessage(const QString &message);
+    void setNotice(const QString &kind, const QString &arg = {});
     static QString escapeCsvField(const QString &value);
 
-    int m_count = 0;
     bool m_scanning = false;
     int m_scannedCount = 0;
     int m_totalCount = 0;
     QString m_targetRange;
     QStringList m_detectedSubnets;
     QString m_lastError;
-    QString m_statusMessage;
+    QString m_noticeKind;
+    QString m_noticeArg;
 
+    omalanscan::FilePicker *m_filePicker = nullptr;
     omalanscan::ScanConfig m_scanConfig;
     omalanscan::HostModel m_hostModel;
     omalanscan::HostFilterModel m_filterModel;
