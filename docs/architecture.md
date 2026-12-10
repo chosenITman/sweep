@@ -8,7 +8,8 @@ Build a fast, lightweight, keyboard-friendly Linux desktop LAN scanner for Omarc
 
 Follows the standard Omarchy single-binary layout:
 
-- `src/main.cpp` — `QGuiApplication`, Material style, exposes `backend`, `theme`, and `translator` to QML, supports `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
+- `src/main.cpp` — Dispatches headless CLI commands on `QCoreApplication` (no display server needed) or launches `QGuiApplication` + Material style for the GUI, exposing `backend`, `theme`, and `translator` to QML, with `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
+- `src/cli.{h,cpp}` — Headless CLI commands (`scan`, `subnets`, `wol`, `--help`, `--version`) supporting `--json`, `--ports`, `--profile`, `--no-mdns`, `--no-services`, and `--no-names`; exits 0 on success or 1 with errors on stderr.
 - `src/backend.{h,cpp}` — Orchestrates scans, exposes `Q_PROPERTY` state (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `noticeKind`, `noticeArg`, `hosts`) and `Q_INVOKABLE` actions (`startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsv`, `exportCsvToFile`).
 - `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` — Abstract save dialog interface and native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus implementation (with owner-change cleanup and fake picker injection for tests).
 - `src/hostmodel.{h,cpp}` — `QAbstractListModel` (or `QSortFilterProxyModel` backed) holding discovered hosts with live updates as discovery, ARP, hostname, vendor, and port probes finish.
@@ -76,6 +77,7 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/favorites.{h,cpp}` | Implemented (v2.1) | `FavoriteHost`, `FavoritesStore` (`load`, `save`, `isFavorite`, `toggle`, `updateSeen`) | Persists pinned devices atomically to `~/.local/share/omalanscan/favorites.json` via `QSaveFile`. Keyed by IPv4 address so multi-IP / aliased servers sharing a single MAC (e.g. NAS VIPs, bridges) remain distinct entries. Seeds offline favorites at startup and scan start so WoL works even when powered off. |
 | `src/history.{h,cpp}` | Implemented (v2.3) | `KnownHost`, `HistoryStore` (`load`, `save`, `beginScan`, `isNewHost`, `recordScanResults`) | Persists previously seen online hosts atomically to `~/.local/share/omalanscan/known-hosts.json`. Establishes baseline silently on the first scan ever; subsequent scans flag hosts whose IP and normalized MAC were not in the baseline as `NEW` (filtering by `new` matches them). |
 | `src/profiles.{h,cpp}` | Implemented (v2.4) | `ScanProfile`, `PortListParseResult`, `defaultPortsSpec`, `parsePortList`, `ProfileStore` | Parses custom TCP port lists (`80, 443, Proxmox:8006, Forgejo:3000`, deduplicated, validated `1..65535`) and persists named scan profiles atomically to `~/.local/share/omalanscan/profiles.json`. |
+| `src/cli.{h,cpp}` | Implemented (v2.5) | `isCliInvocation`, `runCli` (`scan`, `subnets`, `wol`, `--help`, `--version`) | Headless CLI running on `QCoreApplication` (zero display dependency) for scripts and AI agents; supports `--json`, `--ports`, `--profile`, `--no-mdns`, `--no-services`, `--no-names`, and exits `0`/`1` with errors on stderr. |
 | `src/hostmodel.{h,cpp}` | Implemented (Step 2, v2.1, v2.3) | `ServiceInfo`, `HostRecord` (`online`, `favorite`, `newlyDiscovered`), `HostModel`, `HostFilterModel` (`filterText`, `favoritesOnly`) | `QAbstractListModel` sorted ascending by `ipValue` with non-destructive `upsertHost` merging; `HostFilterModel` filters by text (including `"new"`) and `favoritesOnly`. |
 | `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` | Implemented (Step 3) | `FilePicker`, `PortalFilePicker` | Native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus picker with owner-change cleanup and injectable test fake. |
 | `src/backend.{h,cpp}` | Implemented (Steps 2–3, v2.1) | `Backend` (`scanning`, `progress`, `scannedCount`, `totalCount`, `aliveCount`, `favoriteCount`, `favoritesOnly`, `targetRange`, `detectedSubnets`, `filterText`, `lastError`, `noticeKind`, `noticeArg`, `hosts`; `startScan`, `stopScan`, `toggleScan`, `refreshLocalSubnets`, `toggleFavorite`, `toggleFavoritesOnly`, `sendWakeOnLan`, `copyText`, `openService`, `exportCsv`, `exportCsvToFile`, `loadFixtureHosts`, `loadDemoFixtures`) | Exposed to QML as `backend`. Launches external apps only on explicit user action (`QDesktopServices`, `remmina -c rdp://`, `xdg-terminal-exec ssh`). Writes CSV atomically via `QSaveFile` (`setDirectWriteFallback(false)`). Supports `--demo` CLI flag in `main.cpp` using an isolated temp favorites path. |
@@ -89,9 +91,9 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 - [x] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`), portal CSV picker, QML & visual look tests
 - [x] **Step 4:** Desktop entry & radar icon, synthetic README screenshot, local launcher install (`~/.local`)
 
-### v2 — Power Features
+### v2 — Power Features (Complete)
 - [x] **v2.1:** Persistent Favorites / saved hosts (`favorites.json`, IPv4-keyed for multi-IP/shared-MAC support, offline status & Wake-on-LAN, `S`/`F` shortcuts)
 - [x] **v2.2:** Native mDNS / Bonjour discovery (`src/mdns.{h,cpp}`, UDP 5353 `PTR`/`SRV`/`A` wire codec, `.local` hostnames + DNS-SD services including `IPP`)
 - [x] **v2.3:** Scan history & newly joined device indicator (`src/history.{h,cpp}`, `known-hosts.json`, `NEW` badge & status summary, filterable by `new`)
 - [x] **v2.4:** Custom port lists & saved scan profiles (`src/profiles.{h,cpp}`, `profiles.json`, `P` Profiles & Ports dialog, custom web port launching)
-- [ ] Headless CLI (`omalanscan scan 192.168.1.0/24 --json`)
+- [x] **v2.5:** Headless CLI (`src/cli.{h,cpp}`, `omalanscan scan <range> --json`, `subnets`, `wol`, `--help`, `--version`)

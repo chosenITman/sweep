@@ -1,5 +1,6 @@
-// omalanscan — one line on what it does.
+// omalanscan — fast, native Linux LAN scanner for Omarchy.
 
+#include <QCoreApplication>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
@@ -12,13 +13,24 @@
 #include <QUrl>
 
 #include "backend.h"
+#include "cli.h"
 #include "theme.h"
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    const QString version = QStringLiteral("0.2.0");
+
+    // Headless CLI commands run on QCoreApplication without needing a display server.
+    if (omalanscan::isCliInvocation(argc, argv)) {
+        QCoreApplication cliApp(argc, argv);
+        cliApp.setApplicationName("omalanscan");
+        cliApp.setApplicationVersion(version);
+        return omalanscan::runCli(cliApp.arguments(), version);
+    }
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("omalanscan");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(version);
 
     // Matches the window to omalanscan.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers

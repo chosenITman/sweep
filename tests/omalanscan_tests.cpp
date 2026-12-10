@@ -1,10 +1,13 @@
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -760,6 +763,60 @@ private slots:
         QVERIFY(second.deleteProfile("Homelab"));
         QVERIFY(second.profileNames().isEmpty());
         QVERIFY(second.activeProfile().isEmpty());
+    }
+
+    void headlessCliRunsWithoutDisplay() {
+        const QString binary = QCoreApplication::applicationDirPath() + "/omalanscan";
+        QVERIFY2(QFileInfo::exists(binary), qPrintable("Missing binary: " + binary));
+
+        auto runHeadless = [&](const QStringList &args, QByteArray *out, QByteArray *err) {
+            QProcess proc;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.remove("DISPLAY");
+            env.remove("WAYLAND_DISPLAY");
+            env.remove("QT_QPA_PLATFORM");
+            proc.setProcessEnvironment(env);
+            proc.start(binary, args);
+            if (!proc.waitForFinished(10000)) {
+                return -1;
+            }
+            if (out)
+                *out = proc.readAllStandardOutput();
+            if (err)
+                *err = proc.readAllStandardError();
+            return proc.exitCode();
+        };
+
+        QByteArray out, err;
+        QCOMPARE(runHeadless({"--version"}, &out, &err), 0);
+        QVERIFY(out.contains("omalanscan 0.2.0"));
+
+        QCOMPARE(runHeadless({"--help"}, &out, &err), 0);
+        QVERIFY(out.contains("omalanscan scan"));
+        QVERIFY(out.contains("omalanscan subnets"));
+        QVERIFY(out.contains("omalanscan wol"));
+
+        QCOMPARE(runHeadless({"subnets", "--json"}, &out, &err), 0);
+        const QJsonDocument subnetsDoc = QJsonDocument::fromJson(out);
+        QVERIFY(subnetsDoc.isArray());
+
+        // Loopback-only headless JSON scan (never touches the real LAN).
+        QCOMPARE(runHeadless({"scan", "127.0.0.1/32", "--no-mdns", "--no-services", "--no-names", "--json"}, &out, &err), 0);
+        const QJsonDocument scanDoc = QJsonDocument::fromJson(out);
+        QVERIFY(scanDoc.isObject());
+        const QJsonObject root = scanDoc.object();
+        QCOMPARE(root.value("range").toString(), QString("127.0.0.1/32"));
+        QCOMPARE(root.value("totalTargets").toInt(), 1);
+        QCOMPARE(root.value("aliveCount").toInt(), 1);
+        const QJsonArray hosts = root.value("hosts").toArray();
+        QCOMPARE(hosts.size(), 1);
+        QCOMPARE(hosts.first().toObject().value("ip").toString(), QString("127.0.0.1"));
+
+        // Invalid range and invalid WoL MAC must return exit code 1 with error on stderr.
+        QCOMPARE(runHeadless({"scan", "invalid-range", "--json"}, &out, &err), 1);
+        QVERIFY(!err.trimmed().isEmpty());
+        QCOMPARE(runHeadless({"wol", "not-a-mac"}, &out, &err), 1);
+        QVERIFY(!err.trimmed().isEmpty());
     }
 
     void themeFallsBack() {

@@ -6,7 +6,7 @@ A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspir
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** **v1 complete + v2.1–v2.4 (Favorites, mDNS/Bonjour, Scan History, Custom Ports & Profiles)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
+> **Status:** **v1 & v2 complete (`0.2.0`)** — built, tested offscreen, visually verified, and ready for daily desktop & headless CLI use. See [docs/architecture.md](docs/architecture.md) for the complete module reference and invariants.
 
 ## Features
 
@@ -18,6 +18,7 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 - **Persistent Favorites / saved devices** (`~/.local/share/omalanscan/favorites.json`) with Online/Offline status across scans and Wake-on-LAN even when powered off
 - **Scan history & newly joined device badge** (`~/.local/share/omalanscan/known-hosts.json`) — highlights devices not seen in previous scans with a `NEW` pill (also filterable by typing `new`)
 - **Custom TCP port lists & saved scan profiles** (`~/.local/share/omalanscan/profiles.json`) — save named target ranges and custom ports (e.g., `80, 443, 22, Proxmox:8006, Forgejo:3000`) via `P` / **Profiles**
+- **Headless CLI mode** — run `omalanscan scan <range> --json`, `omalanscan subnets --json`, or `omalanscan wol <mac>` with no display server for scripts and AI agents
 - **One-click & keyboard actions:**
   - Open HTTP/HTTPS/IPP in default browser
   - Open SSH in terminal
@@ -28,9 +29,15 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
   - Send **Wake-on-LAN** magic packets natively over UDP
 - **Live search/filter** and **CSV export**
 
-## Remaining Planned Features (v2)
+## Headless CLI (No Display Required)
 
-- Headless CLI mode (`omalanscan scan --json`)
+```bash
+omalanscan subnets --json
+omalanscan scan 192.168.1.0/24 --json
+omalanscan scan --profile Homelab --json
+omalanscan scan 192.168.1.0/24 --ports "22, 80, Proxmox:8006"
+omalanscan wol AA:BB:CC:DD:EE:FF --json
+```
 
 ## Keyboard Shortcuts
 
