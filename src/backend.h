@@ -2,6 +2,7 @@
 
 #include "favorites.h"
 #include "filepicker.h"
+#include "history.h"
 #include "hostmodel.h"
 #include "scanner.h"
 
@@ -21,6 +22,7 @@ class Backend : public QObject {
     Q_PROPERTY(int scannedCount READ scannedCount NOTIFY progressChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY progressChanged)
     Q_PROPERTY(int aliveCount READ aliveCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(int newCount READ newCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
@@ -34,6 +36,7 @@ class Backend : public QObject {
 public:
     explicit Backend(omalanscan::FilePicker *filePicker = nullptr,
                      const QString &favoritesPath = {},
+                     const QString &historyPath = {},
                      QObject *parent = nullptr);
     ~Backend() override;
 
@@ -42,6 +45,7 @@ public:
     int scannedCount() const { return m_scannedCount; }
     int totalCount() const { return m_totalCount; }
     int aliveCount() const;
+    int newCount() const;
     int favoriteCount() const { return m_favorites.count(); }
 
     bool favoritesOnly() const { return m_filterModel.favoritesOnly(); }
@@ -110,6 +114,7 @@ private:
 
     omalanscan::FilePicker *m_filePicker = nullptr;
     omalanscan::FavoritesStore m_favorites;
+    omalanscan::HistoryStore m_history;
     omalanscan::ScanConfig m_scanConfig;
     omalanscan::HostModel m_hostModel;
     omalanscan::HostFilterModel m_filterModel;

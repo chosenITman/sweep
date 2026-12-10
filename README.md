@@ -6,7 +6,7 @@ A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspir
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** **v1 complete + v2.1 (Favorites) + v2.2 (mDNS/Bonjour)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
+> **Status:** **v1 complete + v2.1 (Favorites) + v2.2 (mDNS/Bonjour) + v2.3 (Scan History & NEW badge)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
 
 ## Features
 
@@ -16,6 +16,7 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 - **Hostname resolution** via reverse DNS (`getnameinfo`), native UDP NetBIOS (`NBSTAT`, port 137), and native RFC 6762 **mDNS / Bonjour** (UDP 5353 `.local` & DNS-SD)
 - **Service detection** (`HTTP`, `HTTPS`, `SSH`, `RDP`, `SMB`, `VNC`, `FTP`, `IPP`) displayed per host
 - **Persistent Favorites / saved devices** (`~/.local/share/omalanscan/favorites.json`) with Online/Offline status across scans and Wake-on-LAN even when powered off
+- **Scan history & newly joined device badge** (`~/.local/share/omalanscan/known-hosts.json`) — highlights devices not seen in previous scans with a `NEW` pill (also filterable by typing `new`)
 - **One-click & keyboard actions:**
   - Open HTTP/HTTPS/IPP in default browser
   - Open SSH in terminal
@@ -29,7 +30,6 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 ## Remaining Planned Features (v2)
 
 - Custom port lists and scan profiles
-- Scan history and newly discovered host highlighting
 - Headless CLI mode (`omalanscan scan --json`)
 
 ## Keyboard Shortcuts

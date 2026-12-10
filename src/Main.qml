@@ -54,7 +54,9 @@ ApplicationWindow {
                 .arg(backend.scannedCount)
                 .arg(backend.totalCount)
         if (backend.noticeKind === "complete")
-            return qsTr("Scan complete")
+            return backend.newCount > 0
+                ? qsTr("Scan complete — %Ln new", "", backend.newCount)
+                : qsTr("Scan complete")
         if (backend.noticeKind === "stopped")
             return qsTr("Scan stopped")
         if (backend.noticeKind === "wol")
@@ -409,6 +411,7 @@ ApplicationWindow {
                         required property bool hasMac
                         required property bool online
                         required property bool favorite
+                        required property bool newlyDiscovered
 
                         readonly property bool selected: ListView.isCurrentItem
                         readonly property bool expanded: win.expandedIp === ip
@@ -474,14 +477,38 @@ ApplicationWindow {
                                         clip: true
                                     }
 
-                                    Label {
+                                    RowLayout {
                                         Layout.fillWidth: true
                                         Layout.minimumWidth: 0
                                         Layout.preferredWidth: 150
-                                        text: hostRow.hostname.length > 0 ? hostRow.hostname : "—"
-                                        color: hostRow.hostname.length > 0 ? theme.foreground : win.mutedColor
-                                        elide: Text.ElideRight
+                                        spacing: 6
                                         clip: true
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 0
+                                            text: hostRow.hostname.length > 0 ? hostRow.hostname : "—"
+                                            color: hostRow.hostname.length > 0 ? theme.foreground : win.mutedColor
+                                            elide: Text.ElideRight
+                                            clip: true
+                                        }
+
+                                        Rectangle {
+                                            visible: hostRow.newlyDiscovered
+                                            Layout.preferredWidth: newBadgeLabel.implicitWidth + 10
+                                            Layout.preferredHeight: 18
+                                            radius: Math.min(3, theme.radius)
+                                            color: theme.accent
+
+                                            Label {
+                                                id: newBadgeLabel
+                                                anchors.centerIn: parent
+                                                text: qsTr("NEW")
+                                                color: theme.accentForeground
+                                                font.pixelSize: 10
+                                                font.bold: true
+                                            }
+                                        }
                                     }
 
                                     Label {

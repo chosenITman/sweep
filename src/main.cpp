@@ -36,7 +36,9 @@ int main(int argc, char *argv[]) {
     const bool demoMode = app.arguments().contains(QStringLiteral("--demo"));
     QTemporaryDir demoDir;
     Theme theme;
-    Backend backend(nullptr, demoMode ? demoDir.filePath(QStringLiteral("favorites.json")) : QString());
+    Backend backend(nullptr,
+                    demoMode ? demoDir.filePath(QStringLiteral("favorites.json")) : QString(),
+                    demoMode ? demoDir.filePath(QStringLiteral("known-hosts.json")) : QString());
     if (demoMode) {
         backend.loadDemoFixtures();
     }

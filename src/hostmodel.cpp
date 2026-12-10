@@ -89,6 +89,8 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return host.online;
     case FavoriteRole:
         return host.favorite;
+    case NewlyDiscoveredRole:
+        return host.newlyDiscovered;
     default:
         return {};
     }
@@ -115,6 +117,7 @@ QHash<int, QByteArray> HostModel::roleNames() const {
         {HasMacRole, "hasMac"},
         {OnlineRole, "online"},
         {FavoriteRole, "favorite"},
+        {NewlyDiscoveredRole, "newlyDiscovered"},
     };
 }
 
@@ -155,6 +158,7 @@ void HostModel::upsertHost(const HostRecord &record) {
         }
         if (record.online) {
             existing.online = true;
+            existing.newlyDiscovered = record.newlyDiscovered;
         }
         if (record.favorite) {
             existing.favorite = true;
@@ -270,6 +274,11 @@ bool HostFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceP
     const auto matches = [&](int role) {
         return src->data(idx, role).toString().contains(needle, Qt::CaseInsensitive);
     };
+
+    if (needle.compare(QStringLiteral("new"), Qt::CaseInsensitive) == 0
+        && src->data(idx, HostModel::NewlyDiscoveredRole).toBool()) {
+        return true;
+    }
 
     return matches(HostModel::IpRole) || matches(HostModel::HostnameRole)
         || matches(HostModel::MacRole) || matches(HostModel::VendorRole)

@@ -30,6 +30,7 @@ struct HostRecord {
     int latencyMs = -1; // -1 if discovered via ARP/TCP without RTT sample.
     bool online = true;
     bool favorite = false;
+    bool newlyDiscovered = false;
     QVector<ServiceInfo> services;
 
     bool hasService(const QString &serviceName) const;
@@ -62,6 +63,7 @@ public:
         HasMacRole,
         OnlineRole,
         FavoriteRole,
+        NewlyDiscoveredRole,
     };
 
     explicit HostModel(QObject *parent = nullptr);

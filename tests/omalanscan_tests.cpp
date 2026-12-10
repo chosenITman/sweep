@@ -20,6 +20,7 @@
 #include "backend.h"
 #include "favorites.h"
 #include "filepicker.h"
+#include "history.h"
 #include "hostmodel.h"
 #include "mdns.h"
 #include "netbios.h"
@@ -474,9 +475,9 @@ private slots:
         QVERIFY(parseIpv4("192.0.2.20", &ip20));
 
         // Insert out of order; HostModel must maintain numeric ascending IP order.
-        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, {}});
-        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, {}});
-        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, {}});
+        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, false, {}});
+        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, false, {}});
+        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, true, {}});
 
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.hostAt(0)->ip, QString("192.0.2.5"));
@@ -489,6 +490,7 @@ private slots:
         enrich.hostname = "workstation";
         enrich.mac = "BC:24:11:11:22:33";
         enrich.vendor = "Proxmox Server Solutions GmbH";
+        enrich.newlyDiscovered = true;
         enrich.services = {ServiceInfo {"SSH", 22, ""}, ServiceInfo {"RDP", 3389, ""}};
         model.upsertHost(enrich);
 
@@ -509,6 +511,10 @@ private slots:
         filter.setFilterText("synology");
         QCOMPARE(filter.count(), 1);
         QCOMPARE(filter.get(0).value("ip").toString(), QString("192.0.2.20"));
+
+        filter.setFilterText("new");
+        QCOMPARE(filter.count(), 1);
+        QCOMPARE(filter.get(0).value("ip").toString(), QString("192.0.2.10"));
 
         filter.setFilterText("");
         QCOMPARE(filter.count(), 3);
@@ -552,7 +558,7 @@ private slots:
         cfg.enableMdns = false;
         cfg.arpTablePath = emptyArp;
 
-        Backend backend(nullptr, dir.filePath("favorites.json"));
+        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
         backend.setScanConfig(cfg);
         backend.setTargetRange("127.0.0.1/32");
         backend.startScan();
@@ -567,7 +573,7 @@ private slots:
         using namespace omalanscan;
 
         QTemporaryDir dir;
-        Backend backend(nullptr, dir.filePath("favorites.json"));
+        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
         backend.setTargetRange("not-a-valid-range");
         backend.startScan();
         QVERIFY(!backend.scanning());
@@ -609,7 +615,7 @@ private slots:
         // Multi-IP server (e.g., NAS with two IPs on the same NIC/MAC) must keep
         // both IPs as independent favorites without colliding or deleting each other.
         {
-            Backend first(nullptr, favPath);
+            Backend first(nullptr, favPath, dir.filePath("known-hosts.json"));
             HostRecord primary;
             primary.ipValue = ipA;
             primary.ip = "192.0.2.9";
@@ -635,7 +641,7 @@ private slots:
         }
 
         // Reload in a fresh Backend: both saved favorites seed independently as Offline.
-        Backend second(nullptr, favPath);
+        Backend second(nullptr, favPath, dir.filePath("known-hosts.json"));
         QCOMPARE(second.favoriteCount(), 2);
         QCOMPARE(second.aliveCount(), 0);
         auto *model = qobject_cast<HostFilterModel *>(second.hosts());
@@ -671,6 +677,47 @@ private slots:
         QCOMPARE(second.favoriteCount(), 1);
         QCOMPARE(model->count(), 1);
         QCOMPARE(model->get(0).value("ip").toString(), QString("192.0.2.46"));
+    }
+
+    void historyDetectsNewHostsAfterBaseline() {
+        using namespace omalanscan;
+
+        QTemporaryDir dir;
+        const QString histPath = dir.filePath("known-hosts.json");
+
+        // First scan ever: no baseline yet, so existing devices are not flagged as NEW.
+        HistoryStore first(histPath);
+        QVERIFY(first.load());
+        first.beginScan();
+        QVERIFY(!first.baselineActive());
+        QVERIFY(!first.isNewHost("192.0.2.1", "74:83:C2:01:02:03"));
+
+        HostRecord router;
+        router.ip = "192.0.2.1";
+        router.mac = "74:83:C2:01:02:03";
+        router.hostname = "gateway.lan";
+        router.online = true;
+
+        HostRecord offlineFav;
+        offlineFav.ip = "192.0.2.50";
+        offlineFav.mac = "00:11:32:DE:AD:BE";
+        offlineFav.online = false; // Offline hosts should not be recorded as seen.
+
+        QVERIFY(first.recordScanResults({router, offlineFav}));
+        QCOMPARE(first.count(), 1);
+        QVERIFY(QFileInfo::exists(histPath));
+
+        // Second scan after reload: baseline active.
+        HistoryStore second(histPath);
+        QVERIFY(second.load());
+        QCOMPARE(second.count(), 1);
+        second.beginScan();
+        QVERIFY(second.baselineActive());
+        // Known IP or known MAC (even on a new DHCP IP) is NOT new.
+        QVERIFY(!second.isNewHost("192.0.2.1", "74:83:C2:01:02:03"));
+        QVERIFY(!second.isNewHost("192.0.2.99", "74:83:c2:01:02:03"));
+        // Brand-new IP + MAC IS flagged as new.
+        QVERIFY(second.isNewHost("192.0.2.200", "AA:BB:CC:DD:EE:01"));
     }
 
     void themeFallsBack() {
@@ -868,7 +915,7 @@ private slots:
         Theme theme(dir.path());
         FakeFilePicker picker;
         picker.pathToReturn = dir.filePath("exported.csv");
-        Backend backend(&picker, dir.filePath("favorites.json"));
+        Backend backend(&picker, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
         backend.loadDemoFixtures();
 
         QQmlApplicationEngine engine;
@@ -891,6 +938,9 @@ private slots:
         auto *hostCount = item(window->contentItem(), "hostCountLabel");
         QVERIFY(hostCount);
         QCOMPARE(hostCount->property("text").toString(), QString("6 hosts"));
+        auto *statusLabel = item(window->contentItem(), "statusLabel");
+        QVERIFY(statusLabel);
+        QCOMPARE(statusLabel->property("text").toString(), QString("Scan complete — 1 new"));
 
         // The Scan button caption reads on the accent: black on the fallback yellow.
         auto *button = item(window->contentItem(), "scanButton");
@@ -905,8 +955,6 @@ private slots:
 
         QTest::keyClick(window, 'c');
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("192.0.2.10"));
-        auto *statusLabel = item(window->contentItem(), "statusLabel");
-        QVERIFY(statusLabel);
         QCOMPARE(statusLabel->property("text").toString(), QString("Copied 192.0.2.10"));
 
         // Press F to filter to favorites only (2 demo favorites: 1 online + 1 offline).
