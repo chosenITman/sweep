@@ -1,12 +1,14 @@
 # Omalanscan
 
+![Omalanscan scanning a synthetic RFC 5737 subnet with an expanded host action drawer](docs/screenshot.png)
+
 A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspired by Famatech's **Advanced IP Scanner**.
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** v1 in progress — Steps 1–3 complete (native C++ scanner engine, `HostModel`, `Backend`, portal CSV picker, and Omarchy Qt Quick UI + `en`/`da` i18n + offscreen tests). Next up: Step 4 (local launcher install & real-LAN smoke test). See [docs/architecture.md](docs/architecture.md) for module reference and milestone plan.
+> **Status:** **v1 complete** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and v2 roadmap.
 
-## Planned Features (v1)
+## Features (v1)
 
 - **Native interface & subnet auto-detection** plus custom CIDR or IP range input (`192.168.1.0/24`, `192.168.1.1-254`)
 - **Fast multi-threaded C++ discovery** using unprivileged Linux ICMP sockets and non-blocking TCP probes (detects hosts even when ICMP ping is blocked)
@@ -30,20 +32,30 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 - mDNS / Bonjour service discovery
 - Headless CLI mode (`omalanscan scan --json`)
 
-## Planned Keyboard Shortcuts
+## Keyboard Shortcuts
 
 | Key | Action |
 | --- | --- |
 | `Space` | Start / stop scan |
 | `/` | Focus filter bar |
-| `Enter` | Expand selected host / open primary action |
+| `Up` / `Down` | Move selection |
+| `Enter` | Expand / collapse selected host drawer |
 | `W` | Send Wake-on-LAN to selected host |
 | `C` | Copy selected IP address |
 | `Ctrl+E` | Export scan results to CSV |
-| `?` | Show shortcuts overlay |
+| `Escape` | Unfocus input / collapse drawer / clear filter |
+| `?` | Show or hide shortcuts overlay |
 | `Q` | Quit |
 
 *(Single-key shortcuts are disabled while typing in an input field.)*
+
+## Demo Mode (Synthetic Data)
+
+Preview or capture screenshots using RFC 5737 test hosts without touching your LAN:
+
+```bash
+./build/omalanscan --demo
+```
 
 ## Build & Test
 

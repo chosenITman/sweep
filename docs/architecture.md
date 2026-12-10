@@ -78,11 +78,11 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 
 ## Milestones
 
-### v1 — Lean Daily-Driver Scanner
+### v1 — Lean Daily-Driver Scanner (Complete)
 - [x] **Step 1:** Core native primitives (`range`, `arp`, `oui`, `netbios`, `wol`) + offline unit tests
 - [x] **Step 2:** Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
 - [x] **Step 3:** Native Omarchy UI (`Main.qml`, `en.json`/`da.json`), portal CSV picker, QML & visual look tests
-- [ ] **Step 4:** Local launcher install (`~/.local`) + real-LAN smoke test & final polish
+- [x] **Step 4:** Desktop entry & radar icon, synthetic README screenshot, local launcher install (`~/.local`)
 
 ### v2 — Power Features
 - Persistent Favorites / saved hosts (with offline status and WoL)

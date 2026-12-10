@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Omalanscan
-Comment=One line on what it does
-Exec=omalanscan %f
+Name[da]=Omalanscan
+Comment=Fast, native LAN scanner for Omarchy
+Comment[da]=Hurtig, indbygget LAN-scanner til Omarchy
+Exec=omalanscan
 Icon=omalanscan
 Terminal=false
-Categories=Utility;
+Categories=Network;System;Utility;
+Keywords=lan;ip;scanner;network;arp;wol;remmina;
 StartupWMClass=omalanscan
