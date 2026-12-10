@@ -1,6 +1,7 @@
 #include "scanner.h"
 
 #include "arp.h"
+#include "mdns.h"
 #include "netbios.h"
 #include "range.h"
 
@@ -557,7 +558,12 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
         }
     }
 
-    // Phase 3: Parallel enrichment of alive hosts (reverse DNS, NetBIOS, services).
+    // Phase 3: Parallel enrichment of alive hosts (reverse DNS, mDNS, NetBIOS, services).
+    QHash<quint32, MdnsHostInfo> mdnsHosts;
+    if (config.enableMdns && !m_cancel.load()) {
+        mdnsHosts = discoverMdnsHosts(config.mdnsTimeoutMs, &m_cancel);
+    }
+
     QVector<quint32> aliveIps = alive.keys().toVector();
     std::sort(aliveIps.begin(), aliveIps.end());
     std::atomic<int> enrichIdx {0};
@@ -580,10 +586,14 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     rec = alive.value(ipVal);
                 }
 
+                const auto mdnsIt = mdnsHosts.constFind(ipVal);
                 if (config.resolveNames && !m_cancel.load()) {
                     const QString rdns = resolveReverseDns(ipVal);
                     if (!rdns.isEmpty()) {
                         rec.hostname = rdns;
+                    }
+                    if (rec.hostname.isEmpty() && mdnsIt != mdnsHosts.constEnd() && !mdnsIt->hostname.isEmpty()) {
+                        rec.hostname = mdnsIt->hostname;
                     }
                     if (!m_cancel.load()) {
                         const auto nb = queryNetBiosName(ipVal, config.netbiosTimeoutMs);
@@ -596,6 +606,12 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                             }
                         }
                     }
+                    if (rec.hostname.isEmpty() && config.enableMdns && !m_cancel.load()) {
+                        const QString mdnsName = queryMdnsReverseName(ipVal, 200);
+                        if (!mdnsName.isEmpty()) {
+                            rec.hostname = mdnsName;
+                        }
+                    }
                 }
 
                 if (config.probeServices && !m_cancel.load()) {
@@ -604,6 +620,23 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                         for (ServiceInfo &svc : rec.services) {
                             if (svc.port == 80) {
                                 svc.detail = grabHttpBanner(ipVal, 80, config.serviceTimeoutMs);
+                            }
+                        }
+                    }
+                    if (mdnsIt != mdnsHosts.constEnd()) {
+                        for (const ServiceInfo &mdnsSvc : mdnsIt->services) {
+                            bool merged = false;
+                            for (ServiceInfo &existing : rec.services) {
+                                if (existing.port == mdnsSvc.port) {
+                                    if (existing.detail.isEmpty() && !mdnsSvc.detail.isEmpty()) {
+                                        existing.detail = mdnsSvc.detail;
+                                    }
+                                    merged = true;
+                                    break;
+                                }
+                            }
+                            if (!merged) {
+                                rec.services.append(mdnsSvc);
                             }
                         }
                     }

@@ -21,8 +21,10 @@ struct ScanConfig {
     int connectTimeoutMs = 350;
     int serviceTimeoutMs = 450;
     int netbiosTimeoutMs = 300;
+    int mdnsTimeoutMs = 350;
     bool probeServices = true;
     bool resolveNames = true;
+    bool enableMdns = true;
     bool grabHttpTitles = true;
     QString arpTablePath = QStringLiteral("/proc/net/arp");
 };

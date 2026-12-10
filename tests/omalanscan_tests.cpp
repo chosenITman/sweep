@@ -21,6 +21,7 @@
 #include "favorites.h"
 #include "filepicker.h"
 #include "hostmodel.h"
+#include "mdns.h"
 #include "netbios.h"
 #include "oui.h"
 #include "range.h"
@@ -327,6 +328,111 @@ private slots:
         QVERIFY(!parseNetBiosStatusResponse(req, 0x4242, &info));
     }
 
+    void mdnsBuildsQueriesAndDecodesPtrSrvARecords() {
+        using namespace omalanscan;
+
+        quint32 ip77 = 0;
+        QVERIFY(parseIpv4("192.0.2.77", &ip77));
+        QCOMPARE(reverseArpaName(ip77), QString("77.2.0.192.in-addr.arpa"));
+
+        const QByteArray query = buildMdnsQuery("_http._tcp.local", 12, true);
+        QVERIFY(query.size() > 16);
+        QCOMPARE(static_cast<unsigned char>(query.at(5)), 1U); // QDCOUNT = 1
+        // Trailing QTYPE=12 (0x000C) and QCLASS=0x8001 (IN + QU unicast bit).
+        QCOMPARE(static_cast<unsigned char>(query.at(query.size() - 4)), 0x00U);
+        QCOMPARE(static_cast<unsigned char>(query.at(query.size() - 3)), 0x0CU);
+        QCOMPARE(static_cast<unsigned char>(query.at(query.size() - 2)), 0x80U);
+        QCOMPARE(static_cast<unsigned char>(query.at(query.size() - 1)), 0x01U);
+
+        auto encodeLabels = [](const QStringList &labels) {
+            QByteArray out;
+            for (const QString &l : labels) {
+                const QByteArray b = l.toUtf8();
+                out.append(static_cast<char>(b.size()));
+                out.append(b);
+            }
+            out.append('\x00');
+            return out;
+        };
+
+        // Synthetic mDNS response with 3 records: PTR, SRV (with compression pointer), and A.
+        QByteArray pkt;
+        pkt.append(char(0x00)).append(char(0x00)); // ID = 0
+        pkt.append(char(0x84)).append(char(0x00)); // Flags = response + authoritative
+        pkt.append(char(0x00)).append(char(0x00)); // QDCOUNT = 0
+        pkt.append(char(0x00)).append(char(0x03)); // ANCOUNT = 3
+        pkt.append(4, '\x00');                     // NSCOUNT = 0, ARCOUNT = 0
+
+        // Record 1: PTR _ipp._tcp.local -> Office Printer._ipp._tcp.local
+        const qsizetype svcTypeOffset = pkt.size();
+        pkt.append(encodeLabels({"_ipp", "_tcp", "local"}));
+        pkt.append(char(0x00)).append(char(0x0C)); // TYPE = PTR
+        pkt.append(char(0x00)).append(char(0x01)); // CLASS = IN
+        pkt.append(4, '\x00');                     // TTL
+        QByteArray ptrData;
+        const QByteArray instLabel = "Office Printer";
+        ptrData.append(static_cast<char>(instLabel.size())).append(instLabel);
+        ptrData.append(static_cast<char>(0xC0)).append(static_cast<char>(svcTypeOffset)); // pointer to _ipp._tcp.local
+        pkt.append(char(0x00)).append(static_cast<char>(ptrData.size()));
+        const qsizetype instOffset = pkt.size();
+        pkt.append(ptrData);
+
+        // Record 2: SRV (pointer to Office Printer._ipp._tcp.local) -> port 631, target printer.local
+        pkt.append(static_cast<char>(0xC0)).append(static_cast<char>(instOffset));
+        pkt.append(char(0x00)).append(char(0x21)); // TYPE = SRV
+        pkt.append(char(0x00)).append(char(0x01));
+        pkt.append(4, '\x00');
+        const QByteArray targetEncoded = encodeLabels({"printer", "local"});
+        const quint16 srvRdLen = static_cast<quint16>(6 + targetEncoded.size());
+        pkt.append(char(0x00)).append(static_cast<char>(srvRdLen));
+        pkt.append(4, '\x00');                     // priority=0, weight=0
+        pkt.append(char(0x02)).append(char(0x77)); // port = 631
+        const qsizetype targetOffset = pkt.size();
+        pkt.append(targetEncoded);
+
+        // Record 3: A (pointer to printer.local) -> 192.0.2.77
+        pkt.append(static_cast<char>(0xC0)).append(static_cast<char>(targetOffset));
+        pkt.append(char(0x00)).append(char(0x01)); // TYPE = A
+        pkt.append(char(0x00)).append(char(0x01));
+        pkt.append(4, '\x00');
+        pkt.append(char(0x00)).append(char(0x04));
+        pkt.append(static_cast<char>(192)).append(char(0)).append(char(2)).append(static_cast<char>(77));
+
+        MdnsParseState state;
+        QVERIFY(parseMdnsPacket(pkt, &state));
+        const auto hosts = state.finalize();
+        QVERIFY(hosts.contains(ip77));
+        QCOMPARE(hosts.value(ip77).hostname, QString("printer.local"));
+        QCOMPARE(hosts.value(ip77).services.size(), 1);
+        QCOMPARE(hosts.value(ip77).services.first().name, QString("IPP"));
+        QCOMPARE(hosts.value(ip77).services.first().port, quint16(631));
+        QCOMPARE(hosts.value(ip77).services.first().detail, QString("Office Printer"));
+
+        // Reverse PTR response decoding.
+        QByteArray revPkt;
+        revPkt.append(char(0x00)).append(char(0x00));
+        revPkt.append(char(0x84)).append(char(0x00));
+        revPkt.append(char(0x00)).append(char(0x00));
+        revPkt.append(char(0x00)).append(char(0x01));
+        revPkt.append(4, '\x00');
+        revPkt.append(encodeLabels({"77", "2", "0", "192", "in-addr", "arpa"}));
+        revPkt.append(char(0x00)).append(char(0x0C));
+        revPkt.append(char(0x00)).append(char(0x01));
+        revPkt.append(4, '\x00');
+        const QByteArray revTarget = encodeLabels({"macbook", "local"});
+        revPkt.append(char(0x00)).append(static_cast<char>(revTarget.size()));
+        revPkt.append(revTarget);
+        QCOMPARE(parseMdnsReverseResponse(revPkt), QString("macbook.local"));
+
+        // Corrupt self-referencing compression pointer must fail cleanly without looping.
+        QByteArray loopPkt(14, '\x00');
+        loopPkt[12] = static_cast<char>(0xC0);
+        loopPkt[13] = static_cast<char>(0x0C);
+        qsizetype off = 12;
+        QString out;
+        QVERIFY(!decodeDnsName(loopPkt, &off, &out));
+    }
+
     void wolBuildsValidMagicPacketAndSendsLoopback() {
         using namespace omalanscan;
 
@@ -443,6 +549,7 @@ private slots:
         cfg.connectTimeoutMs = 150;
         cfg.probeServices = false;
         cfg.resolveNames = false;
+        cfg.enableMdns = false;
         cfg.arpTablePath = emptyArp;
 
         Backend backend(nullptr, dir.filePath("favorites.json"));

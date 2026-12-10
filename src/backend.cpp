@@ -265,6 +265,10 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
     if (svc == QStringLiteral("FTP")) {
         return QDesktopServices::openUrl(QUrl(QStringLiteral("ftp://%1").arg(ip)));
     }
+    if (svc == QStringLiteral("IPP")) {
+        const int targetPort = port > 0 ? port : 631;
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("http://%1:%2").arg(ip).arg(targetPort)));
+    }
 
     if (svc == QStringLiteral("RDP")) {
         const QString rdpUrl = QStringLiteral("rdp://%1").arg(ip);

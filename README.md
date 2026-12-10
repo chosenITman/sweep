@@ -6,18 +6,18 @@ A fast, 100% native Linux LAN scanner for [Omarchy](https://omarchy.org), inspir
 
 Built with C++ and Qt Quick into a single standalone binary — **not** a wrapper around `nmap` or external scanning tools. It follows your Omarchy theme, rounding, and language live.
 
-> **Status:** **v1 complete + v2.1 (Favorites)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
+> **Status:** **v1 complete + v2.1 (Favorites) + v2.2 (mDNS/Bonjour)** — built, tested offscreen, visually verified, and ready for daily use. See [docs/architecture.md](docs/architecture.md) for the complete module reference, invariants, and remaining v2 roadmap.
 
 ## Features
 
 - **Native interface & subnet auto-detection** plus custom CIDR or IP range input (`192.168.1.0/24`, `192.168.1.1-254`)
 - **Fast multi-threaded C++ discovery** using unprivileged Linux ICMP sockets and non-blocking TCP probes (detects hosts even when ICMP ping is blocked)
 - **MAC address & manufacturer lookup** read natively from Linux's ARP cache (`/proc/net/arp`) with OUI vendor resolution
-- **Hostname resolution** via reverse DNS (`getnameinfo`) and native UDP NetBIOS Name Service queries (port 137)
-- **Service detection** (`HTTP`, `HTTPS`, `SSH`, `RDP`, `SMB`, `VNC`, `FTP`) displayed per host
+- **Hostname resolution** via reverse DNS (`getnameinfo`), native UDP NetBIOS (`NBSTAT`, port 137), and native RFC 6762 **mDNS / Bonjour** (UDP 5353 `.local` & DNS-SD)
+- **Service detection** (`HTTP`, `HTTPS`, `SSH`, `RDP`, `SMB`, `VNC`, `FTP`, `IPP`) displayed per host
 - **Persistent Favorites / saved devices** (`~/.local/share/omalanscan/favorites.json`) with Online/Offline status across scans and Wake-on-LAN even when powered off
 - **One-click & keyboard actions:**
-  - Open HTTP/HTTPS in default browser
+  - Open HTTP/HTTPS/IPP in default browser
   - Open SSH in terminal
   - Open RDP in Remmina (or configured RDP client)
   - Open SMB share in file manager
@@ -30,7 +30,6 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
 
 - Custom port lists and scan profiles
 - Scan history and newly discovered host highlighting
-- mDNS / Bonjour service discovery
 - Headless CLI mode (`omalanscan scan --json`)
 
 ## Keyboard Shortcuts
