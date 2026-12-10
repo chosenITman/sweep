@@ -1,15 +1,10 @@
 #include "favorites.h"
 
 #include "arp.h"
+#include "jsonstore.h"
 #include "range.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace omalanscan {
@@ -37,20 +32,12 @@ int FavoritesStore::findIndex(const QString &ip) const {
 
 bool FavoritesStore::load() {
     m_entries.clear();
-    QFile file(m_path);
-    if (!file.exists()) {
-        return true;
-    }
-    if (!file.open(QIODevice::ReadOnly)) {
+    QJsonArray array;
+    if (!loadJsonArrayFile(m_path, &array)) {
         return false;
     }
 
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isArray()) {
-        return false;
-    }
-
-    for (const QJsonValue &val : doc.array()) {
+    for (const QJsonValue &val : array) {
         if (!val.isObject()) {
             continue;
         }
@@ -73,14 +60,6 @@ bool FavoritesStore::load() {
 }
 
 bool FavoritesStore::save(QString *errorOut) const {
-    const QFileInfo info(m_path);
-    if (!QDir().mkpath(info.absolutePath())) {
-        if (errorOut) {
-            *errorOut = QStringLiteral("Could not create directory: %1").arg(info.absolutePath());
-        }
-        return false;
-    }
-
     QJsonArray array;
     for (const FavoriteHost &fav : m_entries) {
         QJsonObject obj;
@@ -91,23 +70,7 @@ bool FavoritesStore::save(QString *errorOut) const {
         obj.insert(QStringLiteral("workgroup"), fav.workgroup);
         array.append(obj);
     }
-
-    const QByteArray payload = QJsonDocument(array).toJson(QJsonDocument::Indented);
-    QSaveFile file(m_path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    if (file.write(payload) != payload.size() || !file.commit()) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    return true;
+    return saveJsonArrayFile(m_path, array, errorOut);
 }
 
 bool FavoritesStore::isFavorite(const QString &ip) const {

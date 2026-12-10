@@ -251,7 +251,7 @@ QString grabHttpBanner(quint32 ipv4HostOrder, quint16 port, int timeoutMs) {
     }
 
     const QByteArray req = "GET / HTTP/1.0\r\nHost: " + ipv4ToString(ipv4HostOrder).toLatin1()
-        + "\r\nUser-Agent: Omalanscan/0.1\r\nConnection: close\r\n\r\n";
+        + "\r\nUser-Agent: Omalanscan/0.2\r\nConnection: close\r\n\r\n";
     if (::send(fd, req.constData(), static_cast<size_t>(req.size()), MSG_NOSIGNAL) <= 0) {
         ::close(fd);
         return {};
@@ -446,11 +446,6 @@ Scanner::~Scanner() {
 
 void Scanner::start(const QVector<quint32> &targets, const ScanConfig &config) {
     stop();
-    if (!m_ouiLoaded) {
-        m_oui.loadSystemDefault();
-        m_ouiLoaded = true;
-    }
-
     m_cancel.store(false);
     m_running.store(true);
     m_coordinator = std::thread(&Scanner::runScan, this, targets, config);
@@ -471,6 +466,23 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
         emit progressChanged(0, 0);
         emit finished(false);
         return;
+    }
+
+    // Load the 6 MB system OUI database on the worker thread so the first Scan never
+    // stalls the Qt GUI thread.
+    if (!m_ouiLoaded) {
+        m_oui.loadSystemDefault();
+        m_ouiLoaded = true;
+    }
+
+    // Run LAN-wide mDNS sweep in parallel with Phase 1 reachability so it adds zero
+    // extra wall-clock latency to the scan.
+    QHash<quint32, MdnsHostInfo> mdnsHosts;
+    std::thread mdnsThread;
+    if (config.enableMdns && !m_cancel.load()) {
+        mdnsThread = std::thread([&]() {
+            mdnsHosts = discoverMdnsHosts(config.mdnsTimeoutMs, &m_cancel);
+        });
     }
 
     std::atomic<int> nextIndex {0};
@@ -528,6 +540,9 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     for (std::thread &t : workers) {
         t.join();
     }
+    if (mdnsThread.joinable()) {
+        mdnsThread.join();
+    }
 
     if (m_cancel.load()) {
         m_running.store(false);
@@ -559,11 +574,6 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     }
 
     // Phase 3: Parallel enrichment of alive hosts (reverse DNS, mDNS, NetBIOS, services).
-    QHash<quint32, MdnsHostInfo> mdnsHosts;
-    if (config.enableMdns && !m_cancel.load()) {
-        mdnsHosts = discoverMdnsHosts(config.mdnsTimeoutMs, &m_cancel);
-    }
-
     QVector<quint32> aliveIps = alive.keys().toVector();
     std::sort(aliveIps.begin(), aliveIps.end());
     std::atomic<int> enrichIdx {0};

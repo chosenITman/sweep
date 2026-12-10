@@ -19,10 +19,13 @@ add_library(omalanscan_core STATIC ${omalanscan_sources})
 target_include_directories(omalanscan_core PUBLIC src)
 target_link_libraries(omalanscan_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
-target_compile_options(omalanscan_core PUBLIC -Wall -Wextra)
+target_compile_options(omalanscan_core PUBLIC -Wall -Wextra
+  $<$<CONFIG:Release>:-ffunction-sections -fdata-sections>)
 
 add_executable(omalanscan src/main.cpp src/resources.qrc)
 target_link_libraries(omalanscan PRIVATE omalanscan_core)
+target_link_options(omalanscan PRIVATE
+  $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()

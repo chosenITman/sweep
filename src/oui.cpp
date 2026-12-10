@@ -1,116 +1,143 @@
 #include "oui.h"
 
+#include <QByteArray>
 #include <QFile>
-#include <QTextStream>
+#include <QStringList>
 
 namespace omalanscan {
 
 namespace {
 
 struct BuiltinOui {
-    const char *prefix;
+    quint32 prefix;
     const char *vendor;
 };
 
 // Compact fallback table for stripped environments (such as CI containers)
 // where /usr/share/hwdata/oui.txt is not installed.
 constexpr BuiltinOui kBuiltinVendors[] = {
-    {"000C29", "VMware, Inc."},
-    {"005056", "VMware, Inc."},
-    {"080027", "PCS Systemtechnik GmbH (VirtualBox)"},
-    {"525400", "QEMU / KVM Virtual NIC"},
-    {"BC2411", "Proxmox Server Solutions GmbH"},
-    {"B827EB", "Raspberry Pi Foundation"},
-    {"DCA632", "Raspberry Pi Trading Ltd"},
-    {"E45F01", "Raspberry Pi Trading Ltd"},
-    {"2CCF67", "Raspberry Pi Ltd"},
-    {"001132", "Synology Incorporated"},
-    {"9009D0", "Synology Incorporated"},
-    {"7483C2", "Ubiquiti Inc"},
-    {"F09FC2", "Ubiquiti Inc"},
-    {"18E829", "Ubiquiti Inc"},
-    {"00155D", "Microsoft Corporation (Hyper-V)"},
-    {"001B21", "Intel Corporate"},
-    {"3C970E", "Wistron InfoComm / Lenovo"},
-    {"F4F26D", "TP-Link Technologies"},
-    {"2C4D54", "ASUSTek COMPUTER INC."},
-    {"D850E6", "ASUSTek COMPUTER INC."},
+    {0x000C29U, "VMware, Inc."},
+    {0x005056U, "VMware, Inc."},
+    {0x080027U, "PCS Systemtechnik GmbH (VirtualBox)"},
+    {0x525400U, "QEMU / KVM Virtual NIC"},
+    {0xBC2411U, "Proxmox Server Solutions GmbH"},
+    {0xB827EBU, "Raspberry Pi Foundation"},
+    {0xDCA632U, "Raspberry Pi Trading Ltd"},
+    {0xE45F01U, "Raspberry Pi Trading Ltd"},
+    {0x2CCF67U, "Raspberry Pi Ltd"},
+    {0x001132U, "Synology Incorporated"},
+    {0x9009D0U, "Synology Incorporated"},
+    {0x7483C2U, "Ubiquiti Inc"},
+    {0xF09FC2U, "Ubiquiti Inc"},
+    {0x18E829U, "Ubiquiti Inc"},
+    {0x00155DU, "Microsoft Corporation (Hyper-V)"},
+    {0x001B21U, "Intel Corporate"},
+    {0x3C970EU, "Wistron InfoComm / Lenovo"},
+    {0xF4F26DU, "TP-Link Technologies"},
+    {0x2C4D54U, "ASUSTek COMPUTER INC."},
+    {0xD850E6U, "ASUSTek COMPUTER INC."},
 };
+
+int hexNibble(unsigned char c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return 10 + (c - 'a');
+    }
+    if (c >= 'A' && c <= 'F') {
+        return 10 + (c - 'A');
+    }
+    return -1;
+}
 
 } // namespace
 
-QString OuiDatabase::extractPrefix(const QString &raw) {
-    QString hex;
-    hex.reserve(6);
-    for (const QChar c : raw.trimmed()) {
-        if (c == ':' || c == '-' || c == '.') {
+bool OuiDatabase::extractPrefixKey(QByteArrayView raw, quint32 *keyOut) {
+    quint32 key = 0;
+    int digits = 0;
+    for (char ch : raw) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c == ':' || c == '-' || c == '.' || c == ' ' || c == '\t') {
             continue;
         }
-        const ushort code = c.unicode();
-        const bool isHex = (code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')
-            || (code >= 'A' && code <= 'F');
-        if (!isHex) {
-            return {};
+        const int nib = hexNibble(c);
+        if (nib < 0) {
+            return false;
         }
-        hex.append(c.toUpper());
-        if (hex.size() == 6) {
-            break;
+        key = (key << 4) | static_cast<quint32>(nib);
+        if (++digits == 6) {
+            *keyOut = key;
+            return true;
         }
     }
-    return hex.size() == 6 ? hex : QString();
+    return false;
 }
 
 int OuiDatabase::loadFromText(const QString &content) {
     int loaded = 0;
-    const QStringList lines = content.split('\n');
-    for (const QString &line : lines) {
-        // IEEE oui.txt contains both "(hex)" and "(base 16)" lines per vendor.
-        // Prefer "(base 16)" lines; also accept "(hex)" so minimal fixtures work.
-        qsizetype marker = line.indexOf(QStringLiteral("(base 16)"));
+    const QByteArray bytes = content.toUtf8();
+    qsizetype pos = 0;
+    while (pos < bytes.size()) {
+        qsizetype nl = bytes.indexOf('\n', pos);
+        if (nl < 0) {
+            nl = bytes.size();
+        }
+        const QByteArrayView line(bytes.constData() + pos, nl - pos);
+        pos = nl + 1;
+
+        qsizetype marker = line.indexOf("(base 16)");
         qsizetype markerLen = 9;
         if (marker < 0) {
-            marker = line.indexOf(QStringLiteral("(hex)"));
+            marker = line.indexOf("(hex)");
             markerLen = 5;
         }
         if (marker < 6) {
             continue;
         }
 
-        const QString prefix = extractPrefix(line.left(marker));
-        const QString vendor = line.mid(marker + markerLen).trimmed();
-        if (prefix.isEmpty() || vendor.isEmpty()) {
+        quint32 key = 0;
+        if (!extractPrefixKey(line.first(marker), &key)) {
             continue;
         }
-        if (!m_vendors.contains(prefix)) {
+        const QString vendor = QString::fromUtf8(line.sliced(marker + markerLen)).trimmed();
+        if (vendor.isEmpty()) {
+            continue;
+        }
+        if (!m_vendors.contains(key)) {
             ++loaded;
         }
-        m_vendors.insert(prefix, vendor);
+        m_vendors.insert(key, vendor);
     }
     return loaded;
 }
 
 bool OuiDatabase::loadFromFile(const QString &path) {
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::ReadOnly)) {
         return false;
     }
 
-    // Stream line-by-line to keep peak memory low when reading 6 MB hwdata/oui.txt.
-    QTextStream stream(&file);
+    // Reserve once to avoid rehash churn on the ~38k-entry hwdata/oui.txt table
+    // and filter raw byte lines before constructing any QString.
+    m_vendors.reserve(40000);
     int loaded = 0;
-    QString line;
-    while (stream.readLineInto(&line)) {
-        qsizetype marker = line.indexOf(QStringLiteral("(base 16)"));
-        qsizetype markerLen = 9;
-        if (marker < 0) {
+    while (!file.atEnd()) {
+        const QByteArray line = file.readLine();
+        const qsizetype marker = line.indexOf("(base 16)");
+        if (marker < 6) {
             continue;
         }
-        const QString prefix = extractPrefix(line.left(marker));
-        const QString vendor = line.mid(marker + markerLen).trimmed();
-        if (prefix.isEmpty() || vendor.isEmpty()) {
+        quint32 key = 0;
+        if (!extractPrefixKey(QByteArrayView(line.constData(), marker), &key)) {
             continue;
         }
-        m_vendors.insert(prefix, vendor);
+        const QString vendor = QString::fromUtf8(line.constData() + marker + 9,
+                                                 line.size() - (marker + 9)).trimmed();
+        if (vendor.isEmpty()) {
+            continue;
+        }
+        m_vendors.insert(key, vendor);
         ++loaded;
     }
 
@@ -124,9 +151,8 @@ bool OuiDatabase::loadFromFile(const QString &path) {
 
 void OuiDatabase::loadBuiltinFallback() {
     for (const BuiltinOui &entry : kBuiltinVendors) {
-        const QString key = QString::fromLatin1(entry.prefix);
-        if (!m_vendors.contains(key)) {
-            m_vendors.insert(key, QString::fromLatin1(entry.vendor));
+        if (!m_vendors.contains(entry.prefix)) {
+            m_vendors.insert(entry.prefix, QString::fromLatin1(entry.vendor));
         }
     }
 }
@@ -149,11 +175,12 @@ bool OuiDatabase::loadSystemDefault() {
 }
 
 QString OuiDatabase::lookup(const QString &macOrPrefix) const {
-    const QString prefix = extractPrefix(macOrPrefix);
-    if (prefix.isEmpty()) {
+    const QByteArray utf8 = macOrPrefix.toUtf8();
+    quint32 key = 0;
+    if (!extractPrefixKey(utf8, &key)) {
         return {};
     }
-    return m_vendors.value(prefix);
+    return m_vendors.value(key);
 }
 
 } // namespace omalanscan

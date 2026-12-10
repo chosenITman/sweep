@@ -1,15 +1,10 @@
 #include "profiles.h"
 
+#include "jsonstore.h"
 #include "scanner.h"
 
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 
@@ -125,20 +120,12 @@ int ProfileStore::findIndex(const QString &name) const {
 
 bool ProfileStore::load() {
     m_entries.clear();
-    QFile file(m_path);
-    if (!file.exists()) {
-        return true;
-    }
-    if (!file.open(QIODevice::ReadOnly)) {
+    QJsonArray array;
+    if (!loadJsonArrayFile(m_path, &array)) {
         return false;
     }
 
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isArray()) {
-        return false;
-    }
-
-    for (const QJsonValue &val : doc.array()) {
+    for (const QJsonValue &val : array) {
         if (!val.isObject()) {
             continue;
         }
@@ -155,14 +142,6 @@ bool ProfileStore::load() {
 }
 
 bool ProfileStore::save(QString *errorOut) const {
-    const QFileInfo info(m_path);
-    if (!QDir().mkpath(info.absolutePath())) {
-        if (errorOut) {
-            *errorOut = QStringLiteral("Could not create directory: %1").arg(info.absolutePath());
-        }
-        return false;
-    }
-
     QJsonArray array;
     for (const ScanProfile &p : m_entries) {
         QJsonObject obj;
@@ -171,23 +150,7 @@ bool ProfileStore::save(QString *errorOut) const {
         obj.insert(QStringLiteral("portsSpec"), p.portsSpec);
         array.append(obj);
     }
-
-    const QByteArray payload = QJsonDocument(array).toJson(QJsonDocument::Indented);
-    QSaveFile file(m_path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    if (file.write(payload) != payload.size() || !file.commit()) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    return true;
+    return saveJsonArrayFile(m_path, array, errorOut);
 }
 
 std::optional<ScanProfile> ProfileStore::findByName(const QString &name) const {

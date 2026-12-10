@@ -1,13 +1,15 @@
 #pragma once
 
+#include <QByteArrayView>
 #include <QHash>
 #include <QString>
+#include <QtGlobal>
 
 namespace omalanscan {
 
 // Native IEEE OUI (first 3 octets of a MAC address) manufacturer lookup table.
-// Reads standard system IEEE oui.txt files when available and falls back to a
-// compact built-in table of common LAN/homelab vendors so lookups always work.
+// Stores 24-bit integer keys for low memory footprint and fast lookup; streams
+// system IEEE oui.txt files directly from raw bytes with a built-in fallback table.
 class OuiDatabase {
 public:
     OuiDatabase() = default;
@@ -33,9 +35,9 @@ public:
     int size() const { return m_vendors.size(); }
 
 private:
-    static QString extractPrefix(const QString &raw);
+    static bool extractPrefixKey(QByteArrayView raw, quint32 *keyOut);
 
-    QHash<QString, QString> m_vendors; // 6-char uppercase hex -> organization name.
+    QHash<quint32, QString> m_vendors; // 24-bit OUI integer -> organization name.
 };
 
 } // namespace omalanscan
