@@ -65,6 +65,18 @@ Dispatched in `src/main.cpp` via `isCliInvocation(argc, argv)` **before** constr
   - Standard shell redirection (`>`, `>>`, `| tee`) writes formatted tables or JSON cleanly to `.txt`/`.log`/`.json` files.
 - **`omalanscan wol <mac> [--broadcast <ip>] [--port <n>] [--json]`:** Sends a 102-byte Wake-on-LAN magic packet (defaults: `255.255.255.255:9`).
 
+## Build, Installation & Distribution
+
+- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link the `omalanscan` executable with `-Wl,--gc-sections -s` (keeping the standalone binary ~632 KB with zero warnings under `-Wall -Wextra`).
+- **Local source install:** `bin/build && bin/test && cmake --install build --prefix ~/.local` installs:
+  - `~/.local/bin/omalanscan`
+  - `~/.local/share/applications/omalanscan.desktop`
+  - `~/.local/share/icons/hicolor/scalable/apps/omalanscan.svg`
+  - `~/.local/share/licenses/omalanscan/LICENSE`
+- **Offline USB transport bundle (outside the Git repo):** Packs `bin/omalanscan`, `share/`, `LICENSE`, `README.md`, `source/omalanscan-0.2.0.tar.gz` (`git archive`), `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
+- **User state directory (`~/.local/share/omalanscan/`):** `favorites.json`, `known-hosts.json`, and `profiles.json` (all written atomically through `src/jsonstore.h`).
+- **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
+
 ## Testing Strategy
 
 All tests must run offscreen with `bin/test` and must never touch the user's real LAN:

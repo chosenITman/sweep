@@ -108,18 +108,50 @@ Preview or capture screenshots using RFC 5737 test hosts without touching your L
 ./build/omalanscan --demo
 ```
 
-## Build & Test
+## Build, Test & Installation Options
+
+### 1. Build & Install from Source (Omarchy / Arch)
+
+Omarchy already ships all required build and runtime dependencies (`base-devel`, `cmake`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`).
 
 ```bash
 bin/build
 bin/test
-```
-
-Install locally so it appears in the Omarchy app launcher (`Super + Space`):
-
-```bash
 cmake --install build --prefix ~/.local
 ```
+
+This installs the standalone binary (`~/.local/bin/omalanscan`), desktop entry (`~/.local/share/applications/omalanscan.desktop`), icon (`~/.local/share/icons/hicolor/scalable/apps/omalanscan.svg`), and license so **Omalanscan** appears in the Omarchy app launcher (`Super + Space`) and on your `PATH`.
+
+To uninstall a local build later:
+
+```bash
+xargs rm -f < build/install_manifest.txt
+```
+
+### 2. Offline USB Transfer (Other Omarchy Machines)
+
+To install on another Omarchy PC without Git/network access, use the generated USB bundle (`omalanscan-0.2.0-omarchy-usb/` or `omalanscan-0.2.0-omarchy-usb.tar.gz`):
+
+```bash
+tar -xzf omalanscan-0.2.0-omarchy-usb.tar.gz
+./omalanscan-0.2.0-omarchy-usb/install-on-omarchy.sh
+```
+
+- **Fast path (~1s):** Verifies and installs the prebuilt Release binary directly into `~/.local`.
+- **Automatic offline fallback (~15s):** If the target machine runs a different Qt 6 ABI, `install-on-omarchy.sh` automatically extracts the bundled `source/omalanscan-0.2.0.tar.gz`, compiles locally, and installs into `~/.local`.
+- **Uninstall:** Run `./omalanscan-0.2.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
+
+### 3. System Package (Future)
+
+When packaged upstream for Omarchy, the `PKGBUILD` lives in `omacom/omarchy-pkgs` rather than inside this repository. Remove any `~/.local` install first (`xargs rm -f < build/install_manifest.txt`) so the local `.desktop` file does not shadow `/usr/share/applications/omalanscan.desktop`.
+
+## Local User Data
+
+User state is stored atomically via `QSaveFile` under `~/.local/share/omalanscan/`:
+
+- `favorites.json` — Pinned LAN devices (keyed by IPv4 for multi-IP/shared-MAC support)
+- `known-hosts.json` — Previously seen online hosts used for the `NEW` device badge
+- `profiles.json` — Saved scan profiles and custom TCP port lists
 
 ## License
 
