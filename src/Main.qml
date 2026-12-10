@@ -19,7 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || profilesDialog.opened
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
@@ -69,6 +69,12 @@ ApplicationWindow {
             return qsTr("Saved %1 to favorites").arg(backend.noticeArg)
         if (backend.noticeKind === "unfavorited")
             return qsTr("Removed %1 from favorites").arg(backend.noticeArg)
+        if (backend.noticeKind === "profileSaved")
+            return qsTr("Saved profile %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "profileLoaded")
+            return qsTr("Loaded profile %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "profileDeleted")
+            return qsTr("Deleted profile %1").arg(backend.noticeArg)
         return qsTr("Ready")
     }
 
@@ -112,6 +118,11 @@ ApplicationWindow {
         sequence: "F"
         enabled: !win.typing && !help.opened
         onActivated: backend.toggleFavoritesOnly()
+    }
+    Shortcut {
+        sequence: "P"
+        enabled: !win.typing && !help.opened
+        onActivated: profilesDialog.open()
     }
     Shortcut {
         sequence: "Ctrl+E"
@@ -275,6 +286,15 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
+                }
+
+                Button {
+                    id: profilesButton
+                    objectName: "profilesButton"
+                    text: backend.activeProfile.length > 0 ? backend.activeProfile : qsTr("Profiles")
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: profilesDialog.open()
                 }
 
                 Label {
@@ -752,6 +772,7 @@ ApplicationWindow {
                     { keys: "Enter", action: qsTr("Expand or collapse host") },
                     { keys: "S", action: qsTr("Toggle favorite on selected host") },
                     { keys: "F", action: qsTr("Show favorites only") },
+                    { keys: "P", action: qsTr("Manage scan profiles and ports") },
                     { keys: "W", action: qsTr("Send Wake-on-LAN to selected host") },
                     { keys: "C", action: qsTr("Copy selected IP address") },
                     { keys: "Ctrl+E", action: qsTr("Export results to CSV") },
@@ -769,6 +790,167 @@ ApplicationWindow {
                         font.bold: true
                     }
                     Label { text: modelData.action }
+                }
+            }
+        }
+    }
+
+    // Scan profiles and custom TCP port list dialog.
+    Dialog {
+        id: profilesDialog
+        objectName: "profilesDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        title: qsTr("Scan Profiles & Ports")
+        Material.roundedScale: theme.radius
+        background: Rectangle {
+            color: theme.background
+            border.color: win.borderColor
+            radius: theme.radius
+        }
+
+        onOpened: {
+            profileNameField.text = backend.activeProfile
+            profileRangeField.text = backend.targetRange
+            profilePortsField.text = backend.customPorts
+            profilePortsField.forceActiveFocus()
+        }
+
+        ColumnLayout {
+            implicitWidth: 460
+            spacing: 12
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                visible: backend.profileNames.length > 0
+                text: qsTr("Saved profiles")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            ColumnLayout {
+                visible: backend.profileNames.length > 0
+                Layout.fillWidth: true
+                spacing: 4
+
+                Repeater {
+                    model: backend.profileNames
+                    delegate: RowLayout {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Button {
+                            id: profileItemButton
+                            Layout.fillWidth: true
+                            text: modelData
+                            highlighted: backend.activeProfile === modelData
+                            Material.roundedScale: theme.radius
+                            onClicked: {
+                                backend.selectProfile(modelData)
+                                profileNameField.text = backend.activeProfile
+                                profileRangeField.text = backend.targetRange
+                                profilePortsField.text = backend.customPorts
+                            }
+                            contentItem: Label {
+                                text: profileItemButton.text
+                                font: profileItemButton.font
+                                color: profileItemButton.highlighted ? theme.accentForeground : theme.foreground
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Button {
+                            text: qsTr("Delete")
+                            Material.roundedScale: theme.radius
+                            onClicked: backend.deleteProfile(modelData)
+                        }
+                    }
+                }
+            }
+
+            TextField {
+                id: profileNameField
+                objectName: "profileNameField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Profile name (e.g. Homelab)")
+                selectByMouse: true
+            }
+
+            TextField {
+                id: profileRangeField
+                objectName: "profileRangeField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Target range (e.g. 192.168.1.0/24)")
+                selectByMouse: true
+            }
+
+            TextField {
+                id: profilePortsField
+                objectName: "profilePortsField"
+                Layout.fillWidth: true
+                placeholderText: qsTr("TCP ports (e.g. 80, 443, 22, 8006, Forgejo:3000)")
+                selectByMouse: true
+                onAccepted: {
+                    backend.customPorts = profilePortsField.text
+                    profilesDialog.close()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Button {
+                    text: qsTr("Reset defaults")
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        backend.resetDefaultPorts()
+                        profilePortsField.text = backend.customPorts
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    text: qsTr("Apply ports")
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        backend.targetRange = profileRangeField.text
+                        backend.customPorts = profilePortsField.text
+                        profilesDialog.close()
+                    }
+                }
+
+                Button {
+                    id: saveProfileButton
+                    objectName: "saveProfileButton"
+                    text: qsTr("Save profile")
+                    highlighted: true
+                    enabled: profileNameField.text.trim().length > 0
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        if (backend.saveProfile(profileNameField.text, profileRangeField.text, profilePortsField.text))
+                            profilesDialog.close()
+                    }
+                    contentItem: Label {
+                        text: saveProfileButton.text
+                        font: saveProfileButton.font
+                        color: saveProfileButton.enabled ? theme.accentForeground : win.mutedColor
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
+                Button {
+                    text: qsTr("Close")
+                    Material.roundedScale: theme.radius
+                    onClicked: profilesDialog.close()
                 }
             }
         }

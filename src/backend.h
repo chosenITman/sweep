@@ -4,6 +4,7 @@
 #include "filepicker.h"
 #include "history.h"
 #include "hostmodel.h"
+#include "profiles.h"
 #include "scanner.h"
 
 #include <QObject>
@@ -26,6 +27,9 @@ class Backend : public QObject {
     Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
+    Q_PROPERTY(QString customPorts READ customPorts WRITE setCustomPorts NOTIFY customPortsChanged)
+    Q_PROPERTY(QString activeProfile READ activeProfile NOTIFY activeProfileChanged)
+    Q_PROPERTY(QStringList profileNames READ profileNames NOTIFY profilesChanged)
     Q_PROPERTY(QStringList detectedSubnets READ detectedSubnets NOTIFY detectedSubnetsChanged)
     Q_PROPERTY(QString filterText READ filterText WRITE setFilterText NOTIFY filterTextChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -37,6 +41,7 @@ public:
     explicit Backend(omalanscan::FilePicker *filePicker = nullptr,
                      const QString &favoritesPath = {},
                      const QString &historyPath = {},
+                     const QString &profilesPath = {},
                      QObject *parent = nullptr);
     ~Backend() override;
 
@@ -53,6 +58,12 @@ public:
 
     QString targetRange() const { return m_targetRange; }
     void setTargetRange(const QString &range);
+
+    QString customPorts() const { return m_customPorts; }
+    void setCustomPorts(const QString &ports);
+
+    QString activeProfile() const { return m_activeProfile; }
+    QStringList profileNames() const;
 
     QStringList detectedSubnets() const { return m_detectedSubnets; }
 
@@ -73,6 +84,10 @@ public:
 
     Q_INVOKABLE bool toggleFavorite(const QString &ip);
     Q_INVOKABLE void toggleFavoritesOnly();
+    Q_INVOKABLE bool saveProfile(const QString &name, const QString &range, const QString &ports);
+    Q_INVOKABLE bool selectProfile(const QString &name);
+    Q_INVOKABLE bool deleteProfile(const QString &name);
+    Q_INVOKABLE void resetDefaultPorts();
     Q_INVOKABLE bool sendWakeOnLan(const QString &mac);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE bool openService(const QString &serviceName, const QString &ip, int port = 0);
@@ -91,6 +106,9 @@ signals:
     void favoriteCountChanged();
     void favoritesOnlyChanged();
     void targetRangeChanged();
+    void customPortsChanged();
+    void activeProfileChanged();
+    void profilesChanged();
     void detectedSubnetsChanged();
     void filterTextChanged();
     void lastErrorChanged();
@@ -107,6 +125,8 @@ private:
     int m_scannedCount = 0;
     int m_totalCount = 0;
     QString m_targetRange;
+    QString m_customPorts;
+    QString m_activeProfile;
     QStringList m_detectedSubnets;
     QString m_lastError;
     QString m_noticeKind;
@@ -115,6 +135,7 @@ private:
     omalanscan::FilePicker *m_filePicker = nullptr;
     omalanscan::FavoritesStore m_favorites;
     omalanscan::HistoryStore m_history;
+    omalanscan::ProfileStore m_profiles;
     omalanscan::ScanConfig m_scanConfig;
     omalanscan::HostModel m_hostModel;
     omalanscan::HostFilterModel m_filterModel;

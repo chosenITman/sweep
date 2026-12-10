@@ -25,6 +25,7 @@
 #include "mdns.h"
 #include "netbios.h"
 #include "oui.h"
+#include "profiles.h"
 #include "range.h"
 #include "scanner.h"
 #include "theme.h"
@@ -558,7 +559,7 @@ private slots:
         cfg.enableMdns = false;
         cfg.arpTablePath = emptyArp;
 
-        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
+        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
         backend.setScanConfig(cfg);
         backend.setTargetRange("127.0.0.1/32");
         backend.startScan();
@@ -573,7 +574,7 @@ private slots:
         using namespace omalanscan;
 
         QTemporaryDir dir;
-        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
+        Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
         backend.setTargetRange("not-a-valid-range");
         backend.startScan();
         QVERIFY(!backend.scanning());
@@ -615,7 +616,7 @@ private slots:
         // Multi-IP server (e.g., NAS with two IPs on the same NIC/MAC) must keep
         // both IPs as independent favorites without colliding or deleting each other.
         {
-            Backend first(nullptr, favPath, dir.filePath("known-hosts.json"));
+            Backend first(nullptr, favPath, dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
             HostRecord primary;
             primary.ipValue = ipA;
             primary.ip = "192.0.2.9";
@@ -641,7 +642,7 @@ private slots:
         }
 
         // Reload in a fresh Backend: both saved favorites seed independently as Offline.
-        Backend second(nullptr, favPath, dir.filePath("known-hosts.json"));
+        Backend second(nullptr, favPath, dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
         QCOMPARE(second.favoriteCount(), 2);
         QCOMPARE(second.aliveCount(), 0);
         auto *model = qobject_cast<HostFilterModel *>(second.hosts());
@@ -718,6 +719,47 @@ private slots:
         QVERIFY(!second.isNewHost("192.0.2.99", "74:83:c2:01:02:03"));
         // Brand-new IP + MAC IS flagged as new.
         QVERIFY(second.isNewHost("192.0.2.200", "AA:BB:CC:DD:EE:01"));
+    }
+
+    void profilesParseCustomPortsAndPersist() {
+        using namespace omalanscan;
+
+        const auto defaults = parsePortList("");
+        QVERIFY(defaults.ok);
+        QCOMPARE(defaults.ports.size(), defaultServicePorts().size());
+
+        const auto custom = parsePortList("80, 443, Proxmox:8006, Forgejo:3000, 80, 8080");
+        QVERIFY(custom.ok);
+        QCOMPARE(custom.ports.size(), 5); // Duplicate port 80 deduplicated.
+        QCOMPARE(custom.ports.at(0), qMakePair(QString("HTTP"), quint16(80)));
+        QCOMPARE(custom.ports.at(2), qMakePair(QString("Proxmox"), quint16(8006)));
+        QCOMPARE(custom.ports.at(3), qMakePair(QString("Forgejo"), quint16(3000)));
+        QCOMPARE(custom.ports.at(4), qMakePair(QString("HTTP"), quint16(8080)));
+
+        QVERIFY(!parsePortList("0").ok);
+        QVERIFY(!parsePortList("70000").ok);
+        QVERIFY(!parsePortList(":8080").ok);
+        QVERIFY(!parsePortList("abc").ok);
+
+        QTemporaryDir dir;
+        const QString profPath = dir.filePath("profiles.json");
+        {
+            Backend first(nullptr, dir.filePath("fav.json"), dir.filePath("hist.json"), profPath);
+            QVERIFY(first.saveProfile("Homelab", "192.0.2.0/24", "22, 80, Proxmox:8006"));
+            QCOMPARE(first.activeProfile(), QString("Homelab"));
+            QCOMPARE(first.profileNames(), QStringList {"Homelab"});
+            QVERIFY(QFileInfo::exists(profPath));
+        }
+
+        // Reload in fresh Backend and select/delete saved profile.
+        Backend second(nullptr, dir.filePath("fav.json"), dir.filePath("hist.json"), profPath);
+        QCOMPARE(second.profileNames(), QStringList {"Homelab"});
+        QVERIFY(second.selectProfile("Homelab"));
+        QCOMPARE(second.targetRange(), QString("192.0.2.0/24"));
+        QCOMPARE(second.customPorts(), QString("22, 80, Proxmox:8006"));
+        QVERIFY(second.deleteProfile("Homelab"));
+        QVERIFY(second.profileNames().isEmpty());
+        QVERIFY(second.activeProfile().isEmpty());
     }
 
     void themeFallsBack() {
@@ -915,7 +957,7 @@ private slots:
         Theme theme(dir.path());
         FakeFilePicker picker;
         picker.pathToReturn = dir.filePath("exported.csv");
-        Backend backend(&picker, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"));
+        Backend backend(&picker, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
         backend.loadDemoFixtures();
 
         QQmlApplicationEngine engine;
@@ -998,6 +1040,14 @@ private slots:
         // A Material popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
+
+        // Press P to open Profiles & Ports dialog, then Escape to close it cleanly.
+        auto *profilesDialog = window->findChild<QObject *>("profilesDialog");
+        QVERIFY(profilesDialog);
+        QTest::keyClick(window, 'p');
+        QTRY_VERIFY(profilesDialog->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!profilesDialog->property("visible").toBool());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

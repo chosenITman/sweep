@@ -17,11 +17,14 @@
 Backend::Backend(omalanscan::FilePicker *filePicker,
                  const QString &favoritesPath,
                  const QString &historyPath,
+                 const QString &profilesPath,
                  QObject *parent)
     : QObject(parent)
+    , m_customPorts(omalanscan::defaultPortsSpec())
     , m_filePicker(filePicker ? filePicker : new omalanscan::PortalFilePicker(this))
     , m_favorites(favoritesPath)
     , m_history(historyPath)
+    , m_profiles(profilesPath)
     , m_hostModel(this)
     , m_filterModel(this)
     , m_scanner(this) {
@@ -58,6 +61,7 @@ Backend::Backend(omalanscan::FilePicker *filePicker,
 
     m_favorites.load();
     m_history.load();
+    m_profiles.load();
     seedOfflineFavorites();
     refreshLocalSubnets();
 }
@@ -107,6 +111,89 @@ void Backend::setTargetRange(const QString &range) {
     }
     m_targetRange = range;
     emit targetRangeChanged();
+}
+
+void Backend::setCustomPorts(const QString &ports) {
+    if (m_customPorts == ports) {
+        return;
+    }
+    m_customPorts = ports;
+    emit customPortsChanged();
+}
+
+QStringList Backend::profileNames() const {
+    QStringList names;
+    names.reserve(m_profiles.count());
+    for (const auto &p : m_profiles.entries()) {
+        names.append(p.name);
+    }
+    return names;
+}
+
+bool Backend::saveProfile(const QString &name, const QString &range, const QString &ports) {
+    omalanscan::ScanProfile profile;
+    profile.name = name.trimmed();
+    profile.targetRange = range.trimmed();
+    profile.portsSpec = ports.trimmed().isEmpty() ? omalanscan::defaultPortsSpec() : ports.trimmed();
+
+    QString error;
+    if (!m_profiles.saveProfile(profile, &error)) {
+        setLastError(error);
+        return false;
+    }
+
+    setLastError({});
+    if (!profile.targetRange.isEmpty()) {
+        setTargetRange(profile.targetRange);
+    }
+    setCustomPorts(profile.portsSpec);
+    if (m_activeProfile != profile.name) {
+        m_activeProfile = profile.name;
+        emit activeProfileChanged();
+    }
+    emit profilesChanged();
+    setNotice(QStringLiteral("profileSaved"), profile.name);
+    return true;
+}
+
+bool Backend::selectProfile(const QString &name) {
+    const auto found = m_profiles.findByName(name);
+    if (!found.has_value()) {
+        return false;
+    }
+    if (!found->targetRange.isEmpty()) {
+        setTargetRange(found->targetRange);
+    }
+    setCustomPorts(found->portsSpec.isEmpty() ? omalanscan::defaultPortsSpec() : found->portsSpec);
+    if (m_activeProfile != found->name) {
+        m_activeProfile = found->name;
+        emit activeProfileChanged();
+    }
+    setLastError({});
+    setNotice(QStringLiteral("profileLoaded"), found->name);
+    return true;
+}
+
+bool Backend::deleteProfile(const QString &name) {
+    QString error;
+    if (!m_profiles.removeProfile(name, &error)) {
+        if (!error.isEmpty()) {
+            setLastError(error);
+        }
+        return false;
+    }
+    if (m_activeProfile.compare(name.trimmed(), Qt::CaseInsensitive) == 0) {
+        m_activeProfile.clear();
+        emit activeProfileChanged();
+    }
+    emit profilesChanged();
+    setLastError({});
+    setNotice(QStringLiteral("profileDeleted"), name.trimmed());
+    return true;
+}
+
+void Backend::resetDefaultPorts() {
+    setCustomPorts(omalanscan::defaultPortsSpec());
 }
 
 void Backend::setFilterText(const QString &text) {
@@ -185,6 +272,12 @@ void Backend::startScan() {
         return;
     }
 
+    const auto parsedPorts = omalanscan::parsePortList(m_customPorts);
+    if (!parsedPorts.ok) {
+        setLastError(parsedPorts.error);
+        return;
+    }
+
     setLastError({});
     setNotice({});
     m_history.beginScan();
@@ -196,7 +289,9 @@ void Backend::startScan() {
     emit progressChanged();
     emit scanningChanged();
 
-    m_scanner.start(parsed.hosts, m_scanConfig);
+    omalanscan::ScanConfig effectiveConfig = m_scanConfig;
+    effectiveConfig.customServicePorts = parsedPorts.ports;
+    m_scanner.start(parsed.hosts, effectiveConfig);
 }
 
 void Backend::stopScan() {
@@ -308,6 +403,13 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
         }
         setLastError(QStringLiteral("No terminal launcher found for SSH"));
         return false;
+    }
+
+    if (port > 0) {
+        const QString scheme = (port == 443 || port == 8443 || port == 8006)
+            ? QStringLiteral("https")
+            : QStringLiteral("http");
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("%1://%2:%3").arg(scheme, ip).arg(port)));
     }
 
     setLastError(QStringLiteral("Unsupported service: %1").arg(serviceName));

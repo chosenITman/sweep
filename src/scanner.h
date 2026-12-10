@@ -26,6 +26,7 @@ struct ScanConfig {
     bool resolveNames = true;
     bool enableMdns = true;
     bool grabHttpTitles = true;
+    QVector<QPair<QString, quint16>> customServicePorts;
     QString arpTablePath = QStringLiteral("/proc/net/arp");
 };
 

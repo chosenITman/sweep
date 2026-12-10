@@ -568,7 +568,9 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     std::sort(aliveIps.begin(), aliveIps.end());
     std::atomic<int> enrichIdx {0};
     const int enrichWorkers = std::max(1, std::min(32, static_cast<int>(aliveIps.size())));
-    const auto servicePorts = defaultServicePorts();
+    const auto servicePorts = config.customServicePorts.isEmpty()
+        ? defaultServicePorts()
+        : config.customServicePorts;
 
     std::vector<std::thread> enrichPool;
     enrichPool.reserve(static_cast<size_t>(enrichWorkers));
@@ -618,8 +620,8 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     rec.services = probeTcpServices(ipVal, servicePorts, config.serviceTimeoutMs, &m_cancel);
                     if (config.grabHttpTitles && !m_cancel.load()) {
                         for (ServiceInfo &svc : rec.services) {
-                            if (svc.port == 80) {
-                                svc.detail = grabHttpBanner(ipVal, 80, config.serviceTimeoutMs);
+                            if (svc.name.compare(QStringLiteral("HTTP"), Qt::CaseInsensitive) == 0) {
+                                svc.detail = grabHttpBanner(ipVal, svc.port, config.serviceTimeoutMs);
                             }
                         }
                     }
