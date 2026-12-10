@@ -114,3 +114,8 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 - [x] **v2.3:** Scan history & newly joined device indicator (`src/history.{h,cpp}`, `known-hosts.json`, `NEW` badge & status summary, filterable by `new`)
 - [x] **v2.4:** Custom port lists & saved scan profiles (`src/profiles.{h,cpp}`, `profiles.json`, `P` Profiles & Ports dialog, custom web port launching)
 - [x] **v2.5:** Headless CLI (`src/cli.{h,cpp}`, `omalanscan scan <range> --json`, `subnets`, `wol`, `--help`, `--version`)
+
+### v3 — Future Ideas (Not Scheduled)
+- Cross-distro packaging (AppImage / Flatpak / `.deb` for Ubuntu, Linux Mint, Fedora)
+- Optional Tailscale peer discovery via local `tailscaled` status API
+- Upstream publication to GitHub and `omacom/omarchy-pkgs`
