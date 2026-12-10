@@ -7,8 +7,8 @@ ApplicationWindow {
     id: win
     width: 1080
     height: 680
-    minimumWidth: 760
-    minimumHeight: 480
+    minimumWidth: 520
+    minimumHeight: 420
     visible: true
     title: "Omalanscan"
     color: theme.background
@@ -20,6 +20,8 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property bool typing: rangeField.activeFocus || filterField.activeFocus
+    readonly property bool showMacColumn: win.width >= 860
+    readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
     readonly property color borderColor: theme.colors.selection || theme.foreground
     readonly property color mutedColor: Qt.alpha(theme.foreground, 0.72)
@@ -139,7 +141,7 @@ ApplicationWindow {
                         id: rangeField
                         objectName: "rangeField"
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 220
+                        Layout.minimumWidth: 120
                         text: backend.targetRange
                         placeholderText: qsTr("Target range (e.g. 192.168.1.0/24)")
                         selectByMouse: true
@@ -263,49 +265,73 @@ ApplicationWindow {
                     spacing: 12
 
                     Label {
-                        Layout.preferredWidth: 132
+                        Layout.minimumWidth: 120
+                        Layout.preferredWidth: 120
+                        Layout.maximumWidth: 120
                         text: qsTr("IP")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        clip: true
                     }
                     Label {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 160
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 150
                         text: qsTr("Hostname")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        clip: true
                     }
                     Label {
-                        Layout.preferredWidth: 152
+                        visible: win.showMacColumn
+                        Layout.minimumWidth: 148
+                        Layout.preferredWidth: 148
+                        Layout.maximumWidth: 148
                         text: qsTr("MAC")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        clip: true
                     }
                     Label {
+                        visible: win.showVendorColumn
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 180
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 170
                         text: qsTr("Vendor")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        clip: true
                     }
                     Label {
-                        Layout.preferredWidth: 170
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: 150
                         text: qsTr("Services")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
+                        elide: Text.ElideRight
+                        clip: true
                     }
                     Label {
-                        Layout.preferredWidth: 56
+                        Layout.minimumWidth: 52
+                        Layout.preferredWidth: 52
+                        Layout.maximumWidth: 52
                         text: qsTr("Ping")
                         color: win.mutedColor
                         font.bold: true
                         font.pixelSize: 12
                         horizontalAlignment: Text.AlignRight
+                        elide: Text.ElideRight
+                        clip: true
                     }
                 }
 
@@ -389,55 +415,73 @@ ApplicationWindow {
                                     spacing: 12
 
                                     Rectangle {
+                                        Layout.minimumWidth: 8
                                         Layout.preferredWidth: 8
+                                        Layout.maximumWidth: 8
                                         Layout.preferredHeight: 8
                                         radius: 4
                                         color: win.onlineColor
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 124
+                                        Layout.minimumWidth: 112
+                                        Layout.preferredWidth: 112
+                                        Layout.maximumWidth: 112
                                         text: hostRow.ip
                                         font.family: "monospace"
                                         font.bold: true
                                         elide: Text.ElideRight
+                                        clip: true
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
-                                        Layout.preferredWidth: 160
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredWidth: 150
                                         text: hostRow.hostname.length > 0 ? hostRow.hostname : "—"
                                         color: hostRow.hostname.length > 0 ? theme.foreground : win.mutedColor
                                         elide: Text.ElideRight
+                                        clip: true
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 152
+                                        visible: win.showMacColumn
+                                        Layout.minimumWidth: 148
+                                        Layout.preferredWidth: 148
+                                        Layout.maximumWidth: 148
                                         text: hostRow.mac.length > 0 ? hostRow.mac : "—"
                                         font.family: "monospace"
                                         font.pixelSize: 12
                                         color: hostRow.mac.length > 0 ? theme.foreground : win.mutedColor
                                         elide: Text.ElideRight
+                                        clip: true
+                                    }
+
+                                    Label {
+                                        visible: win.showVendorColumn
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredWidth: 170
+                                        text: hostRow.vendor.length > 0 ? hostRow.vendor : "—"
+                                        color: hostRow.vendor.length > 0 ? theme.foreground : win.mutedColor
+                                        elide: Text.ElideRight
+                                        clip: true
                                     }
 
                                     Label {
                                         Layout.fillWidth: true
-                                        Layout.preferredWidth: 180
-                                        text: hostRow.vendor.length > 0 ? hostRow.vendor : "—"
-                                        color: hostRow.vendor.length > 0 ? theme.foreground : win.mutedColor
-                                        elide: Text.ElideRight
-                                    }
-
-                                    Label {
-                                        Layout.preferredWidth: 170
+                                        Layout.minimumWidth: 0
+                                        Layout.preferredWidth: 150
                                         text: hostRow.serviceSummary.length > 0 ? hostRow.serviceSummary : "—"
                                         color: hostRow.serviceSummary.length > 0 ? theme.accent : win.mutedColor
-                                        font.bold: hostRow.serviceSummary.length > 0
                                         elide: Text.ElideRight
+                                        clip: true
                                     }
 
                                     Label {
-                                        Layout.preferredWidth: 56
+                                        Layout.minimumWidth: 52
+                                        Layout.preferredWidth: 52
+                                        Layout.maximumWidth: 52
                                         text: {
                                             const lang = translator.language
                                             void lang
@@ -445,6 +489,8 @@ ApplicationWindow {
                                         }
                                         color: win.mutedColor
                                         horizontalAlignment: Text.AlignRight
+                                        elide: Text.ElideRight
+                                        clip: true
                                     }
                                 }
                             }
@@ -457,6 +503,18 @@ ApplicationWindow {
                                 Layout.leftMargin: 20
                                 Layout.bottomMargin: 4
                                 spacing: 8
+
+                                Label {
+                                    visible: (!win.showMacColumn && hostRow.mac.length > 0)
+                                        || (!win.showVendorColumn && hostRow.vendor.length > 0)
+                                    Layout.fillWidth: true
+                                    text: hostRow.mac.length > 0 && hostRow.vendor.length > 0
+                                        ? hostRow.mac + "  ·  " + hostRow.vendor
+                                        : (hostRow.mac.length > 0 ? hostRow.mac : hostRow.vendor)
+                                    color: win.mutedColor
+                                    font.pixelSize: 12
+                                    elide: Text.ElideRight
+                                }
 
                                 Label {
                                     visible: hostRow.workgroup.length > 0
