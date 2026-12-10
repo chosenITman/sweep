@@ -10,7 +10,7 @@
   "Export CSV": "Eksportér CSV",
   "Export results to CSV": "Eksportér resultater til CSV",
   "Exported %1": "Eksporterede %1",
-  "Filter hosts (IP, name, MAC, vendor, service)": "Filtrér værter (IP, navn, MAC, producent, tjeneste)",
+  "Filter hosts (IP, name, MAC, vendor, service, new)": "Filtrér værter (IP, navn, MAC, producent, tjeneste, new)",
   "Focus filter": "Fokusér filter",
   "Hostname": "Værtsnavn",
   "IP": "IP",

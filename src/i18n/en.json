@@ -10,7 +10,7 @@
   "Export CSV": "Export CSV",
   "Export results to CSV": "Export results to CSV",
   "Exported %1": "Exported %1",
-  "Filter hosts (IP, name, MAC, vendor, service)": "Filter hosts (IP, name, MAC, vendor, service)",
+  "Filter hosts (IP, name, MAC, vendor, service, new)": "Filter hosts (IP, name, MAC, vendor, service, new)",
   "Focus filter": "Focus filter",
   "Hostname": "Hostname",
   "IP": "IP",

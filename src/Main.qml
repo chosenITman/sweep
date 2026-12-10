@@ -254,7 +254,7 @@ ApplicationWindow {
                     objectName: "filterField"
                     Layout.fillWidth: true
                     text: backend.filterText
-                    placeholderText: qsTr("Filter hosts (IP, name, MAC, vendor, service)")
+                    placeholderText: qsTr("Filter hosts (IP, name, MAC, vendor, service, new)")
                     selectByMouse: true
                     onTextEdited: backend.filterText = text
                     onAccepted: contentRoot.forceActiveFocus()
