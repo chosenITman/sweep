@@ -35,6 +35,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     Q_PROPERTY(QString noticeKind READ noticeKind NOTIFY noticeChanged)
     Q_PROPERTY(QString noticeArg READ noticeArg NOTIFY noticeChanged)
+    Q_PROPERTY(QString sipReflectorHost READ sipReflectorHost WRITE setSipReflectorHost NOTIFY sipReflectorHostChanged)
+    Q_PROPERTY(QString sipAlgState READ sipAlgState NOTIFY sipAlgStateChanged)
+    Q_PROPERTY(bool sipAlgChecking READ sipAlgChecking NOTIFY sipAlgStateChanged)
     Q_PROPERTY(QObject *hosts READ hosts CONSTANT)
 
 public:
@@ -75,6 +78,10 @@ public:
     // "", "complete", "stopped", "wol", "copied", "exported", "favorited", "unfavorited".
     QString noticeKind() const { return m_noticeKind; }
     QString noticeArg() const { return m_noticeArg; }
+    QString sipReflectorHost() const { return m_sipReflectorHost; }
+    void setSipReflectorHost(const QString &host);
+    QString sipAlgState() const { return m_sipAlgState; }
+    bool sipAlgChecking() const { return m_sipAlgState == QLatin1String("checking"); }
     QObject *hosts() { return &m_filterModel; }
 
     Q_INVOKABLE void startScan();
@@ -93,6 +100,7 @@ public:
     Q_INVOKABLE bool openService(const QString &serviceName, const QString &ip, int port = 0);
     Q_INVOKABLE void exportCsv();
     Q_INVOKABLE bool exportCsvToFile(const QString &filePath);
+    Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
 
     // Populates the model directly for offline tests and --demo visual captures.
     void loadFixtureHosts(const QVector<omalanscan::HostRecord> &records);
@@ -113,6 +121,8 @@ signals:
     void filterTextChanged();
     void lastErrorChanged();
     void noticeChanged();
+    void sipReflectorHostChanged();
+    void sipAlgStateChanged();
 
 private:
     void seedOfflineFavorites();
@@ -131,6 +141,8 @@ private:
     QString m_lastError;
     QString m_noticeKind;
     QString m_noticeArg;
+    QString m_sipReflectorHost = QStringLiteral("203.0.113.10");
+    QString m_sipAlgState;
 
     omalanscan::FilePicker *m_filePicker = nullptr;
     omalanscan::FavoritesStore m_favorites;

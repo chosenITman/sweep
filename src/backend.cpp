@@ -2,6 +2,7 @@
 
 #include "portalfilepicker.h"
 #include "range.h"
+#include "sipalg.h"
 #include "wol.h"
 
 #include <QClipboard>
@@ -9,10 +10,14 @@
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
+
+#include <thread>
 
 Backend::Backend(omalanscan::FilePicker *filePicker,
                  const QString &favoritesPath,
@@ -484,6 +489,49 @@ bool Backend::exportCsvToFile(const QString &filePath) {
     setLastError({});
     setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
     return true;
+}
+
+void Backend::setSipReflectorHost(const QString &host) {
+    if (m_sipReflectorHost == host) {
+        return;
+    }
+    m_sipReflectorHost = host;
+    emit sipReflectorHostChanged();
+}
+
+void Backend::checkSipAlg(const QString &reflectorHost) {
+    if (sipAlgChecking()) {
+        return;
+    }
+    if (!reflectorHost.isEmpty()) {
+        setSipReflectorHost(reflectorHost);
+    }
+    const QString target = m_sipReflectorHost.trimmed();
+    m_sipAlgState = QStringLiteral("checking");
+    emit sipAlgStateChanged();
+
+    QPointer<Backend> guard(this);
+    std::thread([guard, target]() {
+        const auto result = omalanscan::checkSipAlg(target, 5060, 2000);
+        QString state = QStringLiteral("timeout");
+        if (result == omalanscan::SipAlgStatus::Off) {
+            state = QStringLiteral("off");
+        } else if (result == omalanscan::SipAlgStatus::On) {
+            state = QStringLiteral("on");
+        }
+        if (guard) {
+            QMetaObject::invokeMethod(
+                guard.data(),
+                [guard, state]() {
+                    if (!guard) {
+                        return;
+                    }
+                    guard->m_sipAlgState = state;
+                    emit guard->sipAlgStateChanged();
+                },
+                Qt::QueuedConnection);
+        }
+    }).detach();
 }
 
 void Backend::loadFixtureHosts(const QVector<omalanscan::HostRecord> &records) {

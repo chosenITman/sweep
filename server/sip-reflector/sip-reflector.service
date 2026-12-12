@@ -1,0 +1,19 @@
+[Unit]
+Description=Omalanscan SIP ALG UDP 5060 Echo Reflector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nobody
+Group=nogroup
+ExecStart=/usr/bin/python3 /usr/local/bin/sip-reflector.py --host 0.0.0.0 --port 5060
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

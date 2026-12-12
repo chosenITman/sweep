@@ -19,7 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || profilesDialog.opened
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
@@ -307,6 +307,84 @@ ApplicationWindow {
                     color: win.mutedColor
                     font.bold: true
                 }
+            }
+
+            // Minimal SIP ALG detector bar (UDP 5060 reflector check).
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
+                Layout.bottomMargin: 8
+                spacing: 10
+
+                TextField {
+                    id: sipReflectorField
+                    objectName: "sipReflectorField"
+                    Layout.preferredWidth: 210
+                    text: backend.sipReflectorHost
+                    placeholderText: qsTr("SIP reflector IP (UDP 5060)")
+                    selectByMouse: true
+                    onTextEdited: backend.sipReflectorHost = text
+                    onAccepted: {
+                        backend.sipReflectorHost = text
+                        contentRoot.forceActiveFocus()
+                        backend.checkSipAlg(text)
+                    }
+                }
+
+                Button {
+                    id: sipAlgButton
+                    objectName: "sipAlgButton"
+                    text: backend.sipAlgChecking ? qsTr("Checking…") : qsTr("Check SIP ALG")
+                    enabled: !backend.sipAlgChecking && sipReflectorField.text.trim().length > 0
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: {
+                        backend.sipReflectorHost = sipReflectorField.text
+                        contentRoot.forceActiveFocus()
+                        backend.checkSipAlg(sipReflectorField.text)
+                    }
+                }
+
+                Rectangle {
+                    id: sipAlgBadge
+                    objectName: "sipAlgBadge"
+                    visible: backend.sipAlgState === "off" || backend.sipAlgState === "on" || backend.sipAlgState === "timeout"
+                    implicitHeight: 28
+                    implicitWidth: sipAlgBadgeLabel.implicitWidth + 20
+                    radius: Math.max(4, theme.radius)
+                    color: backend.sipAlgState === "off"
+                        ? Qt.alpha(win.onlineColor, 0.20)
+                        : backend.sipAlgState === "on"
+                            ? Qt.alpha(win.errorColor, 0.22)
+                            : Qt.alpha(theme.foreground, 0.14)
+                    border.width: 1
+                    border.color: backend.sipAlgState === "off"
+                        ? win.onlineColor
+                        : backend.sipAlgState === "on"
+                            ? win.errorColor
+                            : win.mutedColor
+
+                    Label {
+                        id: sipAlgBadgeLabel
+                        objectName: "sipAlgBadgeLabel"
+                        anchors.centerIn: parent
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: backend.sipAlgState === "off"
+                            ? win.onlineColor
+                            : backend.sipAlgState === "on"
+                                ? win.errorColor
+                                : win.mutedColor
+                        text: backend.sipAlgState === "off"
+                            ? "SIP ALG: OFF"
+                            : backend.sipAlgState === "on"
+                                ? "SIP ALG: ON"
+                                : "TIMEOUT"
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
             }
 
             // Column headers.
