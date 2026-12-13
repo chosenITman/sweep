@@ -1,8 +1,19 @@
-# Omalanscan SIP ALG Reflector (Debian / Linux VM)
+# Omalanscan SIP ALG Reflector (Linux / Debian VM)
 
-Minimal zero-dependency UDP 5060 echo daemon for public-facing Linux VMs. Immediately bounces back exact raw UDP bytes so Omalanscan can detect whether a client router/firewall rewrote SIP `Via`, `Contact`, or SDP `c=IN IP4` headers.
+Minimal zero-dependency Python 3 UDP echo daemon for testing whether a client router or firewall has **SIP ALG** enabled. It immediately bounces back exact raw UDP bytes so Omalanscan can detect whether SIP `Via`, `Contact`, or SDP `c=IN IP4` headers were rewritten in transit.
 
-## Quick Install (Debian VM)
+## Command-Line Options
+
+```bash
+python3 sip-reflector.py [--host 0.0.0.0] [--port 5060]
+```
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--host` | `0.0.0.0` | IPv4 bind address |
+| `--port` | `5060` | UDP port to listen on (SIP signaling default: `5060`) |
+
+## Quick Install (systemd)
 
 ```bash
 sudo install -m 0755 sip-reflector.py /usr/local/bin/sip-reflector.py
@@ -12,7 +23,20 @@ sudo systemctl enable --now sip-reflector.service
 sudo systemctl status sip-reflector.service
 ```
 
-## Firewall / NAT Note
+## Firewall & NAT Notes
 
-- Allow inbound **UDP port 5060** on the Debian VM firewall (e.g., `sudo ufw allow 5060/udp` or `nftables`).
-- If the Debian BBS VM sits behind your router (e.g., `172.27.42.7`), forward **UDP 5060** from your public WAN IP to the VM's LAN IP — and make sure **SIP ALG is disabled** on the server-side router too so only the tested client's router is evaluated.
+- Allow inbound **UDP port 5060** (or your chosen `--port`) on the reflector host firewall (e.g., `sudo ufw allow 5060/udp` or `nftables`).
+- If the reflector VM sits behind a router (for example, `192.0.2.10` / `192.168.1.50`), forward **UDP 5060** from your public WAN IP to the VM's LAN IP — and ensure **SIP ALG is disabled** on the server-side router so only the client router under test is evaluated.
+
+## Quick Verification
+
+Confirm the daemon is listening and echoing UDP packets:
+
+```bash
+ss -ulnp | grep 5060
+```
+
+Then enter your reflector's public IP or hostname in Omalanscan's **SIP reflector IP** field and click **Check SIP ALG**:
+- **`SIP ALG: OFF`** — Payload returned byte-for-byte unchanged.
+- **`SIP ALG: ON`** — An inline router/firewall rewrote SIP or SDP headers.
+- **`SIP ALG: TIMEOUT`** — UDP 5060 was blocked or the reflector is unreachable.

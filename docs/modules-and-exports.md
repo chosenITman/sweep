@@ -1,0 +1,280 @@
+# Scan Modules, SNMP Inventory & Export Reference
+
+This guide documents Omalanscan's diagnostic modules, native SNMPv2c/v3 engine, SIP ALG detector, and 4-level CSV/JSON export formats in detail.
+
+---
+
+## 1. Duplicate IP Detection (`src/dupdetect.{h,cpp}`)
+
+Duplicate IPv4 addresses cause intermittent packet drops, flaky routing, and subtle ARP cache poisoning. Omalanscan combines up to four complementary detection sources in `DuplicateIpDetector`:
+
+| Method | Source Tag | Privileges Required | How It Works |
+| --- | --- | --- | --- |
+| **Passive ARP inspection** | `passive-arp` | None | Parses every completed (`ATF_COM`, `0x2`) row in `/proc/net/arp` without deduplicating IPs, preserving multi-row entries claiming the same IPv4. |
+| **Live MAC flapping** | `mac-flap` | None | Snapshots `/proc/net/arp` at multiple scan stages (pre-sweep, post-reachability, post-enrichment). Any IPv4 whose observed MAC changes mid-scan is flagged automatically. |
+| **Active ARP `who-has` probes** | `active-arp` | `CAP_NET_RAW` (optional) | Builds raw 42-byte Ethernet II + ARP `who-has` (opcode `1`) frames on `AF_PACKET` sockets for targets on local subnets and collects all `is-at` (opcode `2`) replies. If `CAP_NET_RAW` is unavailable, degrades cleanly with no error. |
+| **Subnet ICMP broadcast ping** | `icmp-broadcast` | Optional (`--icmp-broadcast` / UI toggle) | Sends a directed subnet broadcast ICMP echo (`SO_BROADCAST`) to stimulate responses and refresh ARP entries before the final passive check. |
+| **Switch / router SNMP ARP walk** | `snmp-arp` | Read-only SNMP credentials | Walks `ipNetToMediaPhysAddress` (`1.3.6.1.2.1.4.22.1.2`) and falls back to `ipNetToPhysicalPhysAddress` (`1.3.6.1.2.1.4.35.1.4`) on SNMP-responsive gateways/switches to surface conflicts across remote VLANs or switch ports. |
+
+### Enabling Raw Active ARP Without Running as Root
+
+Passive ARP, MAC flapping, and SNMP ARP walks work completely unprivileged. To also enable raw `AF_PACKET` active ARP probing on an installed binary:
+
+```bash
+sudo setcap cap_net_raw+ep ~/.local/bin/omalanscan
+```
+
+### How Conflicts Appear
+- **Desktop UI:** Affected host rows display a highlighted **`DUP IP`** badge; the bottom status bar displays a clickable **`N duplicate IP(s)`** counter (clicking filters directly to conflicting hosts); expanding the row displays the detection method, UTC ISO-8601 timestamp, and every colliding MAC address with its resolved IEEE OUI vendor.
+- **Live Filter:** Type `duplicate`, `dup`, or `conflict` in the filter bar (`/`).
+- **Exports:** Included in **Level 3 (Network Diagnostics)** and **Level 4 (Full LAN Audit)** CSV/JSON exports.
+
+---
+
+## 2. Loopback Interface Discovery (`src/loopback.{h,cpp}`)
+
+Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, BGP/OSPF `/32` management loopbacks). Omalanscan queries hosts directly using a priority chain:
+
+1. **Native SNMP (`source: "snmp"`):** When SNMP credentials are configured, walks `IF-MIB` and `IP-ADDR-MIB`, filtering interfaces where `ifType == 24` (`softwareLoopback`), and joins bound IPv4 addresses and netmasks by `ifIndex`.
+2. **Local host inspection (`source: "local"`):** When a scanned target IP matches one of the scanning workstation's own addresses, inspects local loopback interfaces natively via `QNetworkInterface` (capturing both IPv4 and IPv6 addresses).
+3. **Optional non-interactive SSH fallback (`source: "ssh"`):** When enabled (`--loopback-ssh` or the **SSH fallback** toggle in **Modules**), runs key-based non-interactive SSH (`ssh -o BatchMode=yes`) to query `ip addr show` / `ifconfig` on hosts with SSH reachable. Supports Linux `lo`, BSD/macOS `lo0`, and router `Loopback0` output formats.
+4. **WMI parser helper (`source: "wmi"`):** Pure parser (`parseWmiLoopbackOutput`) for Windows `Win32_NetworkAdapterConfiguration` output.
+
+### SNMP OIDs Used for Loopback Detection
+
+| MIB / Object | OID | Purpose |
+| --- | --- | --- |
+| `IF-MIB::ifDescr` | `1.3.6.1.2.1.2.2.1.2` | Interface name (`lo`, `lo0`, `Loopback0`) |
+| `IF-MIB::ifType` | `1.3.6.1.2.1.2.2.1.3` | Filter for `24` (`softwareLoopback`) |
+| `IF-MIB::ifOperStatus` | `1.3.6.1.2.1.2.2.1.8` | Operational state (`1=up`, `2=down`, `3=testing`, `4=unknown`, `5=dormant`, `6=notPresent`, `7=lowerLayerDown`) |
+| `IP-ADDR-MIB::ipAdEntAddr` | `1.3.6.1.2.1.4.20.1.1` | Bound IPv4 address |
+| `IP-ADDR-MIB::ipAdEntIfIndex` | `1.3.6.1.2.1.4.20.1.2` | Maps IPv4 address to `ifIndex` |
+| `IP-ADDR-MIB::ipAdEntNetMask` | `1.3.6.1.2.1.4.20.1.3` | Subnet mask (e.g. `255.0.0.0`, `255.255.255.255`) |
+
+### How Loopbacks Appear
+- **Desktop UI:** Hosts with discovered loopbacks display an **`LO`** badge; expanding the row lists every loopback interface, operational state, bound IP/mask list, and discovery source (`[snmp]`, `[local]`, `[ssh]`).
+- **Live Filter:** Type `loopback` or `lo` in the filter bar (`/`).
+
+---
+
+## 3. Native SNMPv2c / SNMPv3 Client (`src/snmp.{h,cpp}`)
+
+Omalanscan implements ASN.1 BER encoding/decoding, `GetRequest` (`0xA0`), `GetNextRequest` (`0xA1`), and bounded table walks natively in C++17 over UDP with zero external SNMP libraries (`libsnmp` / `snmpwalk` are not needed).
+
+### Supported Modes
+- **SNMPv2c:** Community string authentication (default UDP port `161`, 800 ms socket timeout, 512-row walk guard, monotonic OID loop guard).
+- **SNMPv3 (USM — RFC 3414):**
+  - Automatic authoritative `msgAuthoritativeEngineID`, `engineBoots`, and `engineTime` discovery via empty USM discovery probe.
+  - **`noAuthNoPriv`:** Username set, auth protocol/passphrase left blank.
+  - **`authNoPriv`:** Username + RFC 3414 §2.6 password-to-key localization and HMAC authentication supporting **`MD5`**, **`SHA`**, and **`SHA256`**.
+
+> **Security tip:** Always use a **read-only** SNMP community or read-only USM user. SNMP credentials in the desktop **Modules** dialog are kept in memory for the session and are not written to disk.
+
+---
+
+## 4. Hardware, Interface & LLDP Inventory (`src/inventory.{h,cpp}`)
+
+When SNMP credentials are configured and **Inventory** is enabled (default: on), Omalanscan collects comprehensive device and topology metadata:
+
+### Remote Host SNMP OIDs
+
+| Category | MIB / Object | OID |
+| --- | --- | --- |
+| **System / OS** | `SNMPv2-MIB::sysDescr.0` | `1.3.6.1.2.1.1.1.0` |
+| **System OID** | `SNMPv2-MIB::sysObjectID.0` | `1.3.6.1.2.1.1.2.0` |
+| **Uptime** | `SNMPv2-MIB::sysUpTime.0` | `1.3.6.1.2.1.1.3.0` |
+| **Admin Contact** | `SNMPv2-MIB::sysContact.0` | `1.3.6.1.2.1.1.4.0` |
+| **System Name** | `SNMPv2-MIB::sysName.0` | `1.3.6.1.2.1.1.5.0` |
+| **Physical Location** | `SNMPv2-MIB::sysLocation.0` | `1.3.6.1.2.1.1.6.0` |
+| **Chassis Model** | `ENTITY-MIB::entPhysicalModelName` | `1.3.6.1.2.1.47.1.1.1.1.13` |
+| **Chassis Serial** | `ENTITY-MIB::entPhysicalSerialNum` | `1.3.6.1.2.1.47.1.1.1.1.11` |
+| **Interfaces** | `IF-MIB::ifDescr` / `ifType` / `ifSpeed` / `ifPhysAddress` / `ifOperStatus` | `1.3.6.1.2.1.2.2.1.{2,3,5,6,8}` |
+| **High-Speed Links** | `IF-MIB::ifHighSpeed` (Mbps, for 10G/25G/40G/100G ports) | `1.3.6.1.2.1.31.1.1.1.15` |
+| **LLDP Local Port** | `LLDP-MIB::lldpLocPortDesc` | `1.0.8802.1.1.2.1.3.7.1.4` |
+| **LLDP Remote Chassis** | `LLDP-MIB::lldpRemChassisId` | `1.0.8802.1.1.2.1.4.1.1.5` |
+| **LLDP Remote Port** | `LLDP-MIB::lldpRemPortId` / `lldpRemPortDesc` | `1.0.8802.1.1.2.1.4.1.1.{7,8}` |
+| **LLDP Remote System** | `LLDP-MIB::lldpRemSysName` / `lldpRemSysDesc` | `1.0.8802.1.1.2.1.4.1.1.{9,10}` |
+
+### Scanner-Side LAN Context (`collectLanContext`)
+
+Included automatically in Level 4 Full LAN Audit JSON reports:
+- Scanner hostname and OS version
+- Default IPv4 gateway and egress interface (parsed from `/proc/net/route`)
+- Configured DNS nameservers (parsed from `/etc/resolv.conf`)
+- All local network interfaces (`name`, `mac`, `ipv4`, `netmask`, `cidr`, `ipv6Addresses[]`, `mtu`, `isUp`, `isLoopback`)
+- Local kernel ARP cache entry count
+
+---
+
+## 5. SIP ALG Detector (`src/sipalg.{h,cpp}`)
+
+Router **SIP Application Layer Gateways (SIP ALG)** frequently break VoIP registration and cause one-way audio by silently rewriting SIP signaling headers in transit.
+
+1. Omalanscan crafts a synthetic UDP 5060 SIP `OPTIONS` request containing a private RFC 1918 IP inside the `Via`, `Contact`, and SDP `c=IN IP4` lines.
+2. It sends the packet to a remote UDP echo reflector (see [server/sip-reflector/README.md](../server/sip-reflector/README.md)).
+3. The reflector immediately bounces the exact raw UDP datagram back unchanged.
+4. Omalanscan compares the returned payload byte-for-byte against the sent payload:
+   - **`SIP ALG: OFF`** — Returned payload matches verbatim (clean UDP 5060 passthrough).
+   - **`SIP ALG: ON`** — An inline NAT/firewall modified SIP/SDP headers in transit.
+   - **`SIP ALG: TIMEOUT`** — No reply received within the timeout window (UDP 5060 blocked or reflector unreachable).
+
+---
+
+## 6. 4-Level Export Reference (`src/report.{h,cpp}`)
+
+Both the desktop **`Export ▾`** menu and CLI (`--csv` / `--json` + `--level <lvl>`) share one report engine.
+
+### CSV Column Matrix
+
+| Level | CLI `--level` | Cols | Exact Header Columns |
+| --- | --- | --- | --- |
+| **1. Quick Summary** | `summary` / `1` | 6 | `IP,Status,Hostname,MAC,Vendor,LatencyMs` |
+| **2. Standard Scan** | `standard` / `2` | 11 | `IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,Services,ServiceDetails` |
+| **3. Network Diagnostics** | `diagnostics` / `3` | 15 | Level 2 + `DuplicateIP,DuplicateMethod,DuplicateTimestamp,Loopbacks` |
+| **4. Full LAN Audit** | `full` / `audit` / `4` | 21 | Level 3 + `HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location` |
+
+All CSV fields follow RFC 4180 quoting/escaping and are written atomically via `QSaveFile`.
+
+### Unified JSON Report (Schema Version 2)
+
+At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omalanscan writes a complete Schema v2 JSON document:
+
+```json
+{
+  "schemaVersion": 2,
+  "exportLevel": "full",
+  "appVersion": "0.2.0",
+  "generatedAt": "2026-01-15T12:00:00Z",
+  "range": "192.0.2.0/24",
+  "totalTargets": 254,
+  "aliveCount": 5,
+  "offlineCount": 1,
+  "newCount": 1,
+  "favoriteCount": 2,
+  "duplicateIpCount": 1,
+  "loopbackHostCount": 2,
+  "activeArpAvailable": true,
+  "snmpInventoryHostCount": 2,
+  "sipAlg": {
+    "reflectorHost": "203.0.113.10",
+    "status": "off"
+  },
+  "lanContext": {
+    "scannerHostname": "workstation",
+    "scannerOs": "Arch Linux",
+    "defaultGateway": "192.0.2.1",
+    "defaultInterface": "eth0",
+    "arpCacheCount": 14,
+    "dnsServers": ["192.0.2.88"],
+    "localInterfaces": [
+      {
+        "name": "eth0",
+        "mac": "00:1B:21:00:11:22",
+        "ipv4": "192.0.2.100",
+        "netmask": "255.255.255.0",
+        "cidr": "192.0.2.0/24",
+        "mtu": 1500,
+        "isUp": true,
+        "isLoopback": false,
+        "ipv6Addresses": ["fe80::21b:21ff:fe00:1122"]
+      }
+    ]
+  },
+  "hosts": [
+    {
+      "ip": "192.0.2.1",
+      "status": "online",
+      "online": true,
+      "hostname": "gateway.lan",
+      "mac": "74:83:C2:01:02:03",
+      "vendor": "Ubiquiti Inc",
+      "latencyMs": 1,
+      "workgroup": "",
+      "favorite": false,
+      "newlyDiscovered": false,
+      "services": [
+        { "name": "HTTPS", "port": 443, "detail": "" },
+        { "name": "SSH", "port": 22, "detail": "" }
+      ],
+      "duplicateIp": false,
+      "duplicateMacs": [],
+      "loopbacks": [
+        {
+          "ifIndex": 24,
+          "name": "Loopback0",
+          "status": "up",
+          "source": "snmp",
+          "addresses": [
+            { "address": "10.255.0.1", "netmask": "255.255.255.255" }
+          ]
+        }
+      ],
+      "hardware": {
+        "sysDescr": "UniFi Dream Machine Pro 4.1.13",
+        "sysObjectId": "",
+        "sysName": "gateway.lan",
+        "sysLocation": "Main Rack U1",
+        "sysContact": "",
+        "uptimeTicks": 123456700,
+        "uptimeFormatted": "14d 6h 56m",
+        "model": "UDM-Pro",
+        "serialNumber": "DEMO-0001"
+      },
+      "interfaces": [
+        { "ifIndex": 1, "name": "eth0", "ifType": 6, "status": "up", "speedMbps": 1000, "mac": "74:83:C2:01:02:03" },
+        { "ifIndex": 2, "name": "sfp+1", "ifType": 6, "status": "up", "speedMbps": 10000, "mac": "74:83:C2:01:02:04" }
+      ],
+      "lldpNeighbors": [
+        {
+          "localPort": "sfp+1",
+          "remoteSysName": "core-sw01.lan",
+          "remotePortId": "Gi0/24",
+          "remotePortDesc": "Uplink to Core",
+          "remoteChassisId": "74:83:C2:AA:BB:01",
+          "remoteSysDesc": "USW-Pro-24"
+        }
+      ]
+    }
+  ],
+  "duplicateIps": [
+    {
+      "ip": "192.0.2.42",
+      "timestamp": "2026-01-15T12:00:00Z",
+      "detectionMethod": "active-arp",
+      "macs": [
+        { "mac": "00:1B:21:44:55:66", "vendor": "Intel Corporate", "source": "active-arp" },
+        { "mac": "B8:27:EB:99:AA:BB", "vendor": "Raspberry Pi Foundation", "source": "active-arp" }
+      ]
+    }
+  ],
+  "loopbacks": [
+    {
+      "hostIp": "192.0.2.1",
+      "hostname": "gateway.lan",
+      "interfaces": [
+        {
+          "ifIndex": 24,
+          "name": "Loopback0",
+          "status": "up",
+          "source": "snmp",
+          "addresses": [{ "address": "10.255.0.1", "netmask": "255.255.255.255" }]
+        }
+      ]
+    }
+  ],
+  "lldpTopology": [
+    {
+      "hostIp": "192.0.2.1",
+      "hostname": "gateway.lan",
+      "localPort": "sfp+1",
+      "remoteSysName": "core-sw01.lan",
+      "remotePortId": "Gi0/24",
+      "remotePortDesc": "Uplink to Core",
+      "remoteChassisId": "74:83:C2:AA:BB:01",
+      "remoteSysDesc": "USW-Pro-24"
+    }
+  ]
+}
+```
+
+When `--json` is combined with lower `--level` values (`summary`, `standard`, `diagnostics`), each host object and top-level summary section is trimmed proportionally to match the requested level.
