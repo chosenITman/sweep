@@ -21,16 +21,21 @@
 
 #include "arp.h"
 #include "backend.h"
+#include "dupdetect.h"
 #include "favorites.h"
 #include "filepicker.h"
 #include "history.h"
 #include "hostmodel.h"
+#include "inventory.h"
+#include "loopback.h"
 #include "mdns.h"
 #include "netbios.h"
 #include "oui.h"
 #include "profiles.h"
 #include "range.h"
+#include "report.h"
 #include "scanner.h"
+#include "snmp.h"
 #include "theme.h"
 #include "translator.h"
 #include "wol.h"
@@ -479,9 +484,9 @@ private slots:
         QVERIFY(parseIpv4("192.0.2.20", &ip20));
 
         // Insert out of order; HostModel must maintain numeric ascending IP order.
-        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, false, {}});
-        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, false, {}});
-        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, true, {}});
+        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}});
+        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}});
+        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, true, {}, false, {}, {}, {}, {}, {}, {}, {}});
 
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.hostAt(0)->ip, QString("192.0.2.5"));
@@ -602,8 +607,465 @@ private slots:
         QFile csvFile(csvPath);
         QVERIFY(csvFile.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString content = QString::fromUtf8(csvFile.readAll());
-        QVERIFY(content.startsWith("IP,Hostname,MAC,Vendor,Workgroup,LatencyMs,Services\n"));
-        QVERIFY(content.contains("192.0.2.15,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,\"HTTP, SMB\"\n"));
+        QVERIFY(content.startsWith(
+            "IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,"
+            "Services,ServiceDetails,DuplicateIP,DuplicateMethod,DuplicateTimestamp,"
+            "Loopbacks,HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location\n"));
+        QVERIFY(content.contains(
+            "192.0.2.15,Online,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,No,No,"
+            "\"HTTP, SMB\",HTTP:80 (NAS); SMB:445"));
+
+        // Verify full unified JSON export via Backend::exportJsonToFile.
+        const QString jsonPath = dir.filePath("scan.json");
+        QVERIFY(backend.exportJsonToFile(jsonPath));
+        QFile jsonFile(jsonPath);
+        QVERIFY(jsonFile.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QJsonObject root = QJsonDocument::fromJson(jsonFile.readAll()).object();
+        QCOMPARE(root.value("schemaVersion").toInt(), 2);
+        QCOMPARE(root.value("exportLevel").toString(), QString("full"));
+        QVERIFY(root.contains("lanContext"));
+        QVERIFY(root.contains("sipAlg"));
+        QVERIFY(root.contains("lldpTopology"));
+        QCOMPARE(root.value("hosts").toArray().size(), 1);
+
+        // Verify all 4 progressive export levels in CSV and JSON.
+        const QString summaryCsvPath = dir.filePath("summary.csv");
+        QVERIFY(backend.exportCsvToFile(summaryCsvPath, "summary"));
+        QFile fSum(summaryCsvPath);
+        QVERIFY(fSum.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(fSum.readAll()).startsWith("IP,Status,Hostname,MAC,Vendor,LatencyMs\n"));
+
+        const QString stdCsvPath = dir.filePath("standard.csv");
+        QVERIFY(backend.exportCsvToFile(stdCsvPath, "standard"));
+        QFile fStd(stdCsvPath);
+        QVERIFY(fStd.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(fStd.readAll()).startsWith(
+            "IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,Services,ServiceDetails\n"));
+
+        const QString diagCsvPath = dir.filePath("diagnostics.csv");
+        QVERIFY(backend.exportCsvToFile(diagCsvPath, "diagnostics"));
+        QFile fDiag(diagCsvPath);
+        QVERIFY(fDiag.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(fDiag.readAll()).startsWith(
+            "IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,"
+            "Services,ServiceDetails,DuplicateIP,DuplicateMethod,DuplicateTimestamp,Loopbacks\n"));
+
+        const QString sumJsonPath = dir.filePath("summary.json");
+        QVERIFY(backend.exportJsonToFile(sumJsonPath, "summary"));
+        QFile fSumJson(sumJsonPath);
+        QVERIFY(fSumJson.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QJsonObject sumRoot = QJsonDocument::fromJson(fSumJson.readAll()).object();
+        QCOMPARE(sumRoot.value("exportLevel").toString(), QString("summary"));
+        QVERIFY(!sumRoot.contains("lanContext"));
+        QVERIFY(!sumRoot.contains("duplicateIps"));
+    }
+
+    void inventoryParsesSystemInterfacesLldpAndLanContext() {
+        using namespace omalanscan;
+
+        QCOMPARE(formatTimeticks(123456700), QString("14d 6h 56m"));
+        QCOMPARE(formatTimeticks(366100), QString("1h 1m"));
+
+        auto strVb = [](const QString &oid, const QByteArray &s) {
+            SnmpVarBind vb;
+            vb.oid = oid;
+            vb.value.tag = 0x04;
+            vb.value.bytesValue = s;
+            return vb;
+        };
+        auto intVb = [](const QString &oid, qint64 v, quint8 tag = 0x02) {
+            SnmpVarBind vb;
+            vb.oid = oid;
+            vb.value.tag = tag;
+            vb.value.intValue = v;
+            return vb;
+        };
+
+        const SnmpSystemInfo sys = parseSnmpSystemMib(
+            {
+                strVb("1.3.6.1.2.1.1.1.0", "UniFi Dream Machine Pro 4.1.13"),
+                strVb("1.3.6.1.2.1.1.5.0", "gateway.lan"),
+                strVb("1.3.6.1.2.1.1.6.0", "Main Rack U1"),
+                intVb("1.3.6.1.2.1.1.3.0", 8640000, 0x43),
+            },
+            {strVb("1.3.6.1.2.1.47.1.1.1.1.13.1", "UDM-Pro")},
+            {strVb("1.3.6.1.2.1.47.1.1.1.1.11.1", "DEMO-0001")});
+        QCOMPARE(sys.sysDescr, QString("UniFi Dream Machine Pro 4.1.13"));
+        QCOMPARE(sys.sysName, QString("gateway.lan"));
+        QCOMPARE(sys.sysLocation, QString("Main Rack U1"));
+        QCOMPARE(sys.uptimeFormatted, QString("1d 0h 0m"));
+        QCOMPARE(sys.model, QString("UDM-Pro"));
+        QCOMPARE(sys.serialNumber, QString("DEMO-0001"));
+
+        const QVector<NetworkInterfaceSummary> ifaces = parseSnmpInterfacesMib(
+            {strVb("1.3.6.1.2.1.2.2.1.2.1", "eth0"), strVb("1.3.6.1.2.1.2.2.1.2.2", "sfp+1")},
+            {intVb("1.3.6.1.2.1.2.2.1.3.1", 6), intVb("1.3.6.1.2.1.2.2.1.3.2", 6)},
+            {intVb("1.3.6.1.2.1.2.2.1.5.1", 1000000000, 0x42), intVb("1.3.6.1.2.1.2.2.1.5.2", 4294967295LL, 0x42)},
+            {intVb("1.3.6.1.2.1.31.1.1.1.15.2", 10000, 0x42)},
+            {strVb("1.3.6.1.2.1.2.2.1.6.1", QByteArray::fromHex("7483c2010203"))},
+            {intVb("1.3.6.1.2.1.2.2.1.8.1", 1), intVb("1.3.6.1.2.1.2.2.1.8.2", 1)});
+        QCOMPARE(ifaces.size(), 2);
+        QCOMPARE(ifaces.at(0).speedMbps, qint64(1000));
+        QCOMPARE(ifaces.at(0).mac, QString("74:83:C2:01:02:03"));
+        QCOMPARE(ifaces.at(1).speedMbps, qint64(10000)); // ifHighSpeed overrides 32-bit cap
+
+        const QVector<LldpNeighbor> lldp = parseLldpMibs(
+            {strVb("1.0.8802.1.1.2.1.3.7.1.4.2", "sfp+1")},
+            {strVb("1.0.8802.1.1.2.1.4.1.1.5.0.2.1", QByteArray::fromHex("7483c2aabb01"))},
+            {strVb("1.0.8802.1.1.2.1.4.1.1.7.0.2.1", "Gi0/24")},
+            {strVb("1.0.8802.1.1.2.1.4.1.1.8.0.2.1", "Uplink to Core")},
+            {strVb("1.0.8802.1.1.2.1.4.1.1.9.0.2.1", "core-sw01.lan")},
+            {strVb("1.0.8802.1.1.2.1.4.1.1.10.0.2.1", "USW-Pro-24")});
+        QCOMPARE(lldp.size(), 1);
+        QCOMPARE(lldp.at(0).localPort, QString("sfp+1"));
+        QCOMPARE(lldp.at(0).remoteSysName, QString("core-sw01.lan"));
+        QCOMPARE(lldp.at(0).remoteChassisId, QString("74:83:C2:AA:BB:01"));
+
+        // Parse /proc/net/route default gateway (192.0.2.1 -> 010200C0 little-endian hex).
+        const QString routeFixture =
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+            "eth0\t00000000\t010200C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
+        QString gwIp, gwIface;
+        QVERIFY(parseDefaultGatewayFromRouteTable(routeFixture, &gwIp, &gwIface));
+        QCOMPARE(gwIp, QString("192.0.2.1"));
+        QCOMPARE(gwIface, QString("eth0"));
+
+        const QString resolvFixture =
+            "# generated\n"
+            "nameserver 192.0.2.53\n"
+            "nameserver 9.9.9.9\n"
+            "nameserver 192.0.2.53\n";
+        QCOMPARE(parseResolvConfNameservers(resolvFixture), QStringList({"192.0.2.53", "9.9.9.9"}));
+    }
+
+    void snmpEncodesDecodesV2cAndV3AndWalksMockAgent() {
+        using namespace omalanscan;
+
+        // OID encode/decode & comparison.
+        const QByteArray encOid = encodeSnmpOid("1.3.6.1.2.1.2.2.1.3.24");
+        QVERIFY(encOid.size() > 2);
+        QCOMPARE(static_cast<quint8>(encOid.at(0)), quint8(0x06));
+        QString decodedOid;
+        QVERIFY(decodeSnmpOid(encOid.mid(2), &decodedOid));
+        QCOMPARE(decodedOid, QString("1.3.6.1.2.1.2.2.1.3.24"));
+        QVERIFY(oidHasPrefix("1.3.6.1.2.1.2.2.1.3.24", "1.3.6.1.2.1.2.2.1.3"));
+        QVERIFY(!oidHasPrefix("1.3.6.1.2.1.2.2.1.30", "1.3.6.1.2.1.2.2.1.3"));
+        QVERIFY(compareOids("1.3.6.1.2.1.2.2.1.3.2", "1.3.6.1.2.1.2.2.1.3.10") < 0);
+
+        // SNMPv3 RFC 3414 key localization produces expected digest lengths.
+        const QByteArray engineId = QByteArray::fromHex("80001f8880e9630000d61ff449");
+        QCOMPARE(localizeSnmpV3Key("secretpass", engineId, "MD5").size(), 16);
+        QCOMPARE(localizeSnmpV3Key("secretpass", engineId, "SHA").size(), 20);
+        QCOMPARE(localizeSnmpV3Key("secretpass", engineId, "SHA256").size(), 32);
+
+        // Build SNMPv3 discovery + authNoPriv requests without crashing.
+        SnmpCredentials v3;
+        v3.version = SnmpVersion::V3;
+        v3.username = "netops";
+        v3.authProtocol = "SHA256";
+        v3.authPassphrase = "lab-auth-passphrase";
+        const QByteArray v3Disc = buildSnmpV3Request(0xA0, 1, 1, {}, 0, 0, v3, {});
+        QVERIFY(!v3Disc.isEmpty());
+        const QByteArray v3Auth = buildSnmpV3Request(0xA1, 2, 2, engineId, 1, 42, v3, {"1.3.6.1.2.1.2.2.1.3"});
+        QVERIFY(!v3Auth.isEmpty());
+
+        // Helper to craft a minimal SNMPv2c Response packet for a local mock UDP agent.
+        auto makeBerTlv = [](quint8 tag, const QByteArray &val) {
+            QByteArray out;
+            out.append(static_cast<char>(tag));
+            out.append(encodeBerLength(val.size()));
+            out.append(val);
+            return out;
+        };
+        auto makeV2cResponse = [&](qint32 reqId, const QString &oid, quint8 valTag, const QByteArray &valBytes) {
+            QByteArray reqIdBytes;
+            reqIdBytes.append(static_cast<char>((reqId >> 8) & 0xFF));
+            reqIdBytes.append(static_cast<char>(reqId & 0xFF));
+            QByteArray vbContent = encodeSnmpOid(oid) + makeBerTlv(valTag, valBytes);
+            QByteArray vbList = makeBerTlv(0x30, makeBerTlv(0x30, vbContent));
+            QByteArray pduBody = makeBerTlv(0x02, reqIdBytes)
+                + makeBerTlv(0x02, QByteArray(1, '\x00'))
+                + makeBerTlv(0x02, QByteArray(1, '\x00'))
+                + vbList;
+            QByteArray msgBody = makeBerTlv(0x02, QByteArray(1, '\x01'))
+                + makeBerTlv(0x04, "public")
+                + makeBerTlv(0xA2, pduBody);
+            return makeBerTlv(0x30, msgBody);
+        };
+
+        // Spin up a local loopback UDP mock SNMPv2c agent in a worker thread.
+        QUdpSocket agent;
+        QVERIFY(agent.bind(QHostAddress::LocalHost, 0));
+        const quint16 agentPort = agent.localPort();
+
+        std::atomic<bool> stopAgent {false};
+        std::thread agentThread([&]() {
+            // Two rows under ifType (1.3.6.1.2.1.2.2.1.3): idx 1 = 24 (loopback), idx 2 = 6 (ethernet)
+            int step = 0;
+            while (!stopAgent.load()) {
+                if (!agent.waitForReadyRead(50)) {
+                    continue;
+                }
+                QByteArray req(static_cast<qsizetype>(agent.pendingDatagramSize()), Qt::Uninitialized);
+                QHostAddress sender;
+                quint16 senderPort = 0;
+                agent.readDatagram(req.data(), req.size(), &sender, &senderPort);
+                QByteArray resp;
+                if (step == 0) {
+                    resp = makeV2cResponse(1001, "1.3.6.1.2.1.2.2.1.3.1", 0x02, QByteArray(1, 24));
+                } else if (step == 1) {
+                    resp = makeV2cResponse(1002, "1.3.6.1.2.1.2.2.1.3.2", 0x02, QByteArray(1, 6));
+                } else {
+                    // End of subtree
+                    resp = makeV2cResponse(1003, "1.3.6.1.2.1.2.2.1.4.1", 0x02, QByteArray(1, 15));
+                }
+                ++step;
+                agent.writeDatagram(resp, sender, senderPort);
+            }
+        });
+
+        SnmpCredentials v2c;
+        v2c.version = SnmpVersion::V2c;
+        v2c.community = "public";
+        v2c.port = agentPort;
+        v2c.timeoutMs = 500;
+
+        quint32 localIp = 0;
+        QVERIFY(parseIpv4("127.0.0.1", &localIp));
+        const QVector<SnmpVarBind> walked = snmpWalk(localIp, "1.3.6.1.2.1.2.2.1.3", v2c);
+        stopAgent.store(true);
+        agentThread.join();
+
+        QCOMPARE(walked.size(), 2);
+        QCOMPARE(walked.at(0).oid, QString("1.3.6.1.2.1.2.2.1.3.1"));
+        QCOMPARE(walked.at(0).value.intValue, qint64(24));
+        QCOMPARE(walked.at(1).oid, QString("1.3.6.1.2.1.2.2.1.3.2"));
+        QCOMPARE(walked.at(1).value.intValue, qint64(6));
+    }
+
+    void duplicateIpDetectsPassiveArpFlappingActiveFramesAndSnmp() {
+        using namespace omalanscan;
+
+        OuiDatabase oui;
+        oui.loadBuiltinFallback();
+
+        // 1. Passive ARP with two entries claiming the same IPv4.
+        const QString arpFixture =
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "192.0.2.42       0x1         0x2         00:1b:21:44:55:66     *        eth0\n"
+            "192.0.2.42       0x1         0x2         b8:27:eb:99:aa:bb     *        eth1\n"
+            "192.0.2.1        0x1         0x2         74:83:c2:01:02:03     *        eth0\n";
+
+        const QVector<ArpEntry> allEntries = parseAllArpEntries(arpFixture);
+        QCOMPARE(allEntries.size(), 3);
+
+        DuplicateIpDetector detector;
+        detector.recordArpEntries(allEntries, "passive-arp");
+
+        // 2. MAC flapping on 192.0.2.1 across a second ARP snapshot.
+        quint32 ip1 = 0, ip42 = 0;
+        QVERIFY(parseIpv4("192.0.2.1", &ip1));
+        QVERIFY(parseIpv4("192.0.2.42", &ip42));
+        QVERIFY(detector.recordObservation(ip1, "bc:24:11:10:20:30", "passive-arp"));
+
+        const QVector<DuplicateIpConflict> conflicts = detector.conflicts(oui, "2026-01-15T12:00:00Z");
+        QCOMPARE(conflicts.size(), 2);
+        QCOMPARE(conflicts.at(0).ip, QString("192.0.2.1"));
+        QCOMPARE(conflicts.at(0).detectionMethod, QString("mac-flap"));
+        QCOMPARE(conflicts.at(0).macs.size(), 2);
+        QCOMPARE(conflicts.at(1).ip, QString("192.0.2.42"));
+        QCOMPARE(conflicts.at(1).timestamp, QString("2026-01-15T12:00:00Z"));
+        QCOMPARE(conflicts.at(1).macs.size(), 2);
+        QCOMPARE(conflicts.at(1).macs.at(1).vendor, QString("Raspberry Pi Foundation"));
+
+        // 3. Active ARP 42-byte Ethernet+ARP request build & reply parse.
+        const QByteArray reqFrame = buildArpRequestFrame("74:83:C2:01:02:03", ip1, ip42);
+        QCOMPARE(reqFrame.size(), 42);
+        QCOMPARE(static_cast<quint8>(reqFrame.at(12)), quint8(0x08));
+        QCOMPARE(static_cast<quint8>(reqFrame.at(13)), quint8(0x06));
+        QCOMPARE(static_cast<quint8>(reqFrame.at(21)), quint8(0x01)); // who-has
+
+        // Request opcode (1) must not parse as an is-at reply.
+        quint32 parsedIp = 0;
+        QString parsedMac;
+        QVERIFY(!parseArpReplyFrame(reqFrame, &parsedIp, &parsedMac));
+
+        // Flip opcode to 2 (is-at) and verify sender IP/MAC extraction.
+        QByteArray replyFrame = reqFrame;
+        replyFrame[21] = 0x02;
+        QVERIFY(parseArpReplyFrame(replyFrame, &parsedIp, &parsedMac));
+        QCOMPARE(parsedIp, ip1);
+        QCOMPARE(parsedMac, QString("74:83:C2:01:02:03"));
+
+        // 4. SNMP ARP table parsing (both ipNetToMediaPhysAddress and ipNetToPhysicalPhysAddress).
+        SnmpVarBind vb1;
+        vb1.oid = "1.3.6.1.2.1.4.22.1.2.3.192.0.2.50";
+        vb1.value.tag = 0x04;
+        vb1.value.bytesValue = QByteArray::fromHex("001132deadbe");
+
+        SnmpVarBind vb2;
+        vb2.oid = "1.3.6.1.2.1.4.35.1.4.3.1.4.192.0.2.50";
+        vb2.value.tag = 0x04;
+        vb2.value.bytesValue = QByteArray::fromHex("bc2411cafe01");
+
+        const QVector<ArpEntry> snmpArp = parseSnmpArpTable({vb1, vb2});
+        QCOMPARE(snmpArp.size(), 2);
+        QCOMPARE(snmpArp.at(0).ip, QString("192.0.2.50"));
+        QCOMPARE(snmpArp.at(0).mac, QString("00:11:32:DE:AD:BE"));
+        QCOMPARE(snmpArp.at(1).mac, QString("BC:24:11:CA:FE:01"));
+    }
+
+    void loopbackDetectsSnmpMibsLocalAndCommandFallbacks() {
+        using namespace omalanscan;
+
+        auto makeStrVb = [](const QString &oid, const QByteArray &s) {
+            SnmpVarBind vb;
+            vb.oid = oid;
+            vb.value.tag = 0x04;
+            vb.value.bytesValue = s;
+            return vb;
+        };
+        auto makeIntVb = [](const QString &oid, qint64 v) {
+            SnmpVarBind vb;
+            vb.oid = oid;
+            vb.value.tag = 0x02;
+            vb.value.intValue = v;
+            return vb;
+        };
+        auto makeIpVb = [](const QString &oid, const QByteArray &ip4) {
+            SnmpVarBind vb;
+            vb.oid = oid;
+            vb.value.tag = 0x40;
+            vb.value.bytesValue = ip4;
+            return vb;
+        };
+
+        // 1. SNMP IF-MIB + IP-ADDR-MIB join: idx 1 = lo (ifType=24), idx 2 = eth0 (ifType=6), idx 24 = Loopback0 (ifType=24).
+        const QVector<SnmpVarBind> ifDescr = {
+            makeStrVb("1.3.6.1.2.1.2.2.1.2.1", "lo"),
+            makeStrVb("1.3.6.1.2.1.2.2.1.2.2", "eth0"),
+            makeStrVb("1.3.6.1.2.1.2.2.1.2.24", "Loopback0"),
+        };
+        const QVector<SnmpVarBind> ifType = {
+            makeIntVb("1.3.6.1.2.1.2.2.1.3.1", 24),
+            makeIntVb("1.3.6.1.2.1.2.2.1.3.2", 6),
+            makeIntVb("1.3.6.1.2.1.2.2.1.3.24", 24),
+        };
+        const QVector<SnmpVarBind> ifOper = {
+            makeIntVb("1.3.6.1.2.1.2.2.1.8.1", 1),
+            makeIntVb("1.3.6.1.2.1.2.2.1.8.2", 1),
+            makeIntVb("1.3.6.1.2.1.2.2.1.8.24", 1),
+        };
+        const QVector<SnmpVarBind> ipAddr = {
+            makeIpVb("1.3.6.1.2.1.4.20.1.1.127.0.0.1", QByteArray::fromHex("7f000001")),
+            makeIpVb("1.3.6.1.2.1.4.20.1.1.192.0.2.1", QByteArray::fromHex("c0000201")),
+            makeIpVb("1.3.6.1.2.1.4.20.1.1.10.255.0.1", QByteArray::fromHex("0aff0001")),
+        };
+        const QVector<SnmpVarBind> ipIfIdx = {
+            makeIntVb("1.3.6.1.2.1.4.20.1.2.127.0.0.1", 1),
+            makeIntVb("1.3.6.1.2.1.4.20.1.2.192.0.2.1", 2),
+            makeIntVb("1.3.6.1.2.1.4.20.1.2.10.255.0.1", 24),
+        };
+        const QVector<SnmpVarBind> ipMask = {
+            makeIpVb("1.3.6.1.2.1.4.20.1.3.127.0.0.1", QByteArray::fromHex("ff000000")),
+            makeIpVb("1.3.6.1.2.1.4.20.1.3.192.0.2.1", QByteArray::fromHex("ffffff00")),
+            makeIpVb("1.3.6.1.2.1.4.20.1.3.10.255.0.1", QByteArray::fromHex("ffffffff")),
+        };
+
+        const QVector<LoopbackInterface> snmpLoops =
+            parseSnmpLoopbackMibs(ifDescr, ifType, ifOper, ipAddr, ipIfIdx, ipMask);
+        QCOMPARE(snmpLoops.size(), 2);
+        QCOMPARE(snmpLoops.at(0).name, QString("lo"));
+        QCOMPARE(snmpLoops.at(0).status, QString("up"));
+        QCOMPARE(snmpLoops.at(0).addresses.size(), 1);
+        QCOMPARE(snmpLoops.at(0).addresses.at(0).address, QString("127.0.0.1"));
+        QCOMPARE(snmpLoops.at(0).addresses.at(0).netmask, QString("255.0.0.0"));
+        QCOMPARE(snmpLoops.at(1).name, QString("Loopback0"));
+        QCOMPARE(snmpLoops.at(1).addresses.size(), 1);
+        QCOMPARE(snmpLoops.at(1).addresses.at(0).address, QString("10.255.0.1"));
+        QCOMPARE(snmpLoops.at(1).addresses.at(0).netmask, QString("255.255.255.255"));
+
+        // 2. Native local loopback detection on 127.0.0.1.
+        quint32 loIp = 0;
+        QVERIFY(parseIpv4("127.0.0.1", &loIp));
+        const QVector<LoopbackInterface> localLoops = queryLocalLoopbacks(loIp);
+        QVERIFY(!localLoops.isEmpty());
+        QCOMPARE(localLoops.first().source, QString("local"));
+
+        // 3. SSH fallback parser (Linux `ip addr` + BSD `ifconfig`).
+        const QString ipAddrOut =
+            "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default\n"
+            "    inet 127.0.0.1/8 scope host lo\n"
+            "    inet6 ::1/128 scope host\n"
+            "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP\n"
+            "    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0\n";
+        const QVector<LoopbackInterface> sshLinux = parseLoopbackCommandOutput(ipAddrOut);
+        QCOMPARE(sshLinux.size(), 1);
+        QCOMPARE(sshLinux.at(0).name, QString("lo"));
+        QCOMPARE(sshLinux.at(0).status, QString("up"));
+        QCOMPARE(sshLinux.at(0).addresses.size(), 2);
+        QCOMPARE(sshLinux.at(0).addresses.at(0).address, QString("127.0.0.1"));
+        QCOMPARE(sshLinux.at(0).addresses.at(0).netmask, QString("255.0.0.0"));
+
+        // Ensure IPv6 prefix formatting does not produce double slashes (e.g. "::1//128").
+        HostRecord loHost;
+        loHost.loopbacks = sshLinux;
+        QCOMPARE(loHost.loopbackSummary(), QString("lo (up): 127.0.0.1/255.0.0.0, ::1/128"));
+
+        const QString ifconfigOut =
+            "lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384\n"
+            "\tinet 127.0.0.1 netmask 0xff000000\n";
+        const QVector<LoopbackInterface> sshBsd = parseLoopbackCommandOutput(ifconfigOut);
+        QCOMPARE(sshBsd.size(), 1);
+        QCOMPARE(sshBsd.at(0).name, QString("lo0"));
+        QCOMPARE(sshBsd.at(0).addresses.at(0).netmask, QString("255.0.0.0"));
+
+        // 4. WMI fallback parser for Windows loopback adapter.
+        const QString wmiOut =
+            "Description=Microsoft KM-TEST Loopback Adapter\n"
+            "IPAddress={\"127.0.0.1\", \"10.255.1.1\"}\n"
+            "IPEnabled=TRUE\n"
+            "IPSubnet={\"255.0.0.0\", \"255.255.255.255\"}\n";
+        const QVector<LoopbackInterface> wmiLoops = parseWmiLoopbackOutput(wmiOut);
+        QCOMPARE(wmiLoops.size(), 1);
+        QCOMPARE(wmiLoops.at(0).name, QString("Microsoft KM-TEST Loopback Adapter"));
+        QCOMPARE(wmiLoops.at(0).addresses.size(), 2);
+        QCOMPARE(wmiLoops.at(0).addresses.at(1).address, QString("10.255.1.1"));
+    }
+
+    void unifiedCliScanOutputsDuplicateIpsAndLoopbacksJson() {
+        QTemporaryDir dir;
+        const QString arpFixturePath = dir.filePath("arp-conflict");
+        QVERIFY(write(
+            arpFixturePath,
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "127.0.0.1        0x1         0x2         00:1b:21:44:55:66     *        lo\n"
+            "127.0.0.1        0x1         0x2         b8:27:eb:99:aa:bb     *        lo\n"));
+
+        const QString binary = QCoreApplication::applicationDirPath() + "/omalanscan";
+        QProcess proc;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.remove("DISPLAY");
+        env.remove("WAYLAND_DISPLAY");
+        proc.setProcessEnvironment(env);
+        proc.start(binary, {
+            "scan", "127.0.0.1/32",
+            "--json",
+            "--no-mdns", "--no-services", "--no-names", "--no-active-arp",
+            "--duplicate-ip", "--loopback",
+            "--arp-table", arpFixturePath
+        });
+        QVERIFY(proc.waitForFinished(10000));
+        QCOMPARE(proc.exitCode(), 0);
+
+        const QJsonDocument doc = QJsonDocument::fromJson(proc.readAllStandardOutput());
+        QVERIFY(doc.isObject());
+        const QJsonObject root = doc.object();
+        QCOMPARE(root.value("duplicateIpCount").toInt(), 1);
+        QCOMPARE(root.value("loopbackHostCount").toInt(), 1);
+        QCOMPARE(root.value("duplicateIps").toArray().size(), 1);
+        QCOMPARE(root.value("loopbacks").toArray().size(), 1);
+        QCOMPARE(root.value("duplicateIps").toArray().first().toObject().value("macs").toArray().size(), 2);
     }
 
     void favoritesPersistSeedOfflineAndSupportSharedMac() {
@@ -1105,6 +1567,19 @@ private slots:
         QTRY_VERIFY(profilesDialog->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!profilesDialog->property("visible").toBool());
+
+        // Press M to open Scan Modules & SNMP dialog, then Escape to close it cleanly.
+        auto *modulesDialog = window->findChild<QObject *>("modulesDialog");
+        QVERIFY(modulesDialog);
+        QTest::keyClick(window, 'm');
+        QTRY_VERIFY(modulesDialog->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!modulesDialog->property("visible").toBool());
+
+        // Verify demo duplicate IP status counter is visible.
+        auto *dupStatus = item(window->contentItem(), "duplicateStatusLabel");
+        QVERIFY(dupStatus);
+        QCOMPARE(dupStatus->property("text").toString(), QString("1 duplicate IP"));
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

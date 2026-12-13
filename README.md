@@ -27,7 +27,11 @@ Built with C++ and Qt Quick into a single standalone binary — **not** a wrappe
   - Pin/unpin Favorites (`S`) and filter to Favorites (`F`)
   - Copy IP or MAC address
   - Send **Wake-on-LAN** magic packets natively over UDP
-- **Live search/filter** and **CSV export**
+- **Duplicate IP Detection** — passive ARP & live MAC flapping tracking, native `AF_PACKET` active ARP `who-has` probes, optional subnet ICMP broadcast ping, and optional SNMP switch/router ARP table walks (`DUP IP` badge + OUI vendors + UTC timestamp)
+- **Loopback Detection** — native SNMP v2c/v3 IF-MIB (`ifType == 24`) & IP-ADDR-MIB walker, local interface inspection, and optional SSH fallback (`LO` badge + interface names, bound IPs/masks, and operational status)
+- **Hardware, Interface & LLDP Topology Inventory (SNMP)** — single-packet SNMPv2-MIB `system` (`sysDescr`, `sysUpTime`, `sysLocation`, `sysName`), ENTITY-MIB model & serial number, IF-MIB interface counts/speeds (including 10G+ `ifHighSpeed`), and IEEE 802.1AB LLDP switch-port neighbor discovery
+- **SIP ALG Detector** — UDP 5060 reflector test (`SIP ALG: OFF / ON / TIMEOUT`)
+- **Live search/filter** (supports `new`, `duplicate`, `conflict`, `loopback`, hardware/OS, location, LLDP) and **comprehensive CSV (`Ctrl+E`) & unified JSON (`Ctrl+J`) report export** (including scanner-side LAN context: gateway, DNS servers, local interfaces, SIP ALG result, full host hardware, ports/banners, conflicts, loopbacks, and LLDP topology)
 
 ## Headless CLI (No Display Required)
 
@@ -50,12 +54,26 @@ All CLI commands run on `QCoreApplication` with no display server needed (safe o
 
 | Option | Description |
 | --- | --- |
-| `--json` | Output machine-readable JSON (`range`, `totalTargets`, `aliveCount`, `hosts[]`) |
+| `--json` | Output unified JSON report (`lanContext`, `hosts[]`, `duplicateIps[]`, `loopbacks[]`, `lldpTopology[]`) |
+| `--csv` | Output CSV report |
+| `--level <lvl>` | Export detail level: `summary` (6 cols), `standard` (11 cols), `diagnostics` (15 cols), or `full` (21 cols / full JSON audit; default: `full`) |
 | `--ports <spec>` | Custom TCP port list (e.g. `"22, 80, Proxmox:8006, Forgejo:3000"`) |
 | `--profile <name>` | Load target range and TCP ports from a saved profile in `profiles.json` |
 | `--no-mdns` | Skip RFC 6762 mDNS / Bonjour discovery |
 | `--no-services` | Skip TCP service port probing |
 | `--no-names` | Skip reverse DNS and NetBIOS hostname resolution |
+| `--duplicate-ip` / `--no-duplicate-ip` | Enable or disable Duplicate IP detection (default: on) |
+| `--active-arp` / `--no-active-arp` | Enable or disable active ARP `who-has` probes (default: on; degrades gracefully without `CAP_NET_RAW`) |
+| `--icmp-broadcast` | Send optional subnet broadcast ICMP echo probe |
+| `--loopback` / `--no-loopback` | Enable or disable Loopback interface detection |
+| `--loopback-ssh` / `--ssh-user <user>` | Enable optional non-interactive SSH fallback (`BatchMode=yes`) for Loopback detection |
+| `--inventory` / `--no-inventory` | Enable or disable SNMP hardware, OS, interface & LLDP inventory (default: on when SNMP is configured) |
+| `--snmp-community <str>` | SNMPv2c community string (enables SNMP ARP & Loopback MIB walks) |
+| `--snmp-version <2c\|3>` | SNMP protocol version (`2c` or `3`) |
+| `--snmp-user <user>` | SNMPv3 USM username |
+| `--snmp-auth-proto <SHA\|SHA256\|MD5>` | SNMPv3 USM authentication algorithm |
+| `--snmp-auth-pass <pass>` | SNMPv3 USM authentication passphrase |
+| `--snmp-port <port>` | SNMP UDP port (default `161`) |
 
 ### `wol` Options
 
@@ -91,9 +109,11 @@ omalanscan wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
 | `S` | Save / remove selected host in Favorites |
 | `F` | Toggle Favorites-only view |
 | `P` | Open Scan Profiles & Custom Ports dialog |
+| `M` | Open Scan Modules & SNMP dialog (Duplicate IP & Loopback toggles + SNMP credentials) |
 | `W` | Send Wake-on-LAN to selected host |
 | `C` | Copy selected IP address |
-| `Ctrl+E` | Export scan results to CSV |
+| `Ctrl+E` | Export comprehensive 21-column scan results to CSV |
+| `Ctrl+J` | Export full unified LAN & hardware report to JSON |
 | `Escape` | Unfocus input / collapse drawer / clear filter |
 | `?` | Show or hide shortcuts overlay |
 | `Q` | Quit |

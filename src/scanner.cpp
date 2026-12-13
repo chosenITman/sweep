@@ -1,11 +1,15 @@
 #include "scanner.h"
 
 #include "arp.h"
+#include "dupdetect.h"
+#include "inventory.h"
+#include "loopback.h"
 #include "mdns.h"
 #include "netbios.h"
 #include "range.h"
 
 #include <QRegularExpression>
+#include <QSet>
 
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -438,6 +442,15 @@ Scanner::Scanner(QObject *parent)
     : QObject(parent) {
     qRegisterMetaType<omalanscan::ServiceInfo>("omalanscan::ServiceInfo");
     qRegisterMetaType<omalanscan::HostRecord>("omalanscan::HostRecord");
+    qRegisterMetaType<omalanscan::MacVendorEntry>("omalanscan::MacVendorEntry");
+    qRegisterMetaType<omalanscan::DuplicateIpConflict>("omalanscan::DuplicateIpConflict");
+    qRegisterMetaType<omalanscan::LoopbackAddress>("omalanscan::LoopbackAddress");
+    qRegisterMetaType<omalanscan::LoopbackInterface>("omalanscan::LoopbackInterface");
+    qRegisterMetaType<omalanscan::HostLoopbackReport>("omalanscan::HostLoopbackReport");
+    qRegisterMetaType<omalanscan::SnmpSystemInfo>("omalanscan::SnmpSystemInfo");
+    qRegisterMetaType<omalanscan::NetworkInterfaceSummary>("omalanscan::NetworkInterfaceSummary");
+    qRegisterMetaType<omalanscan::LldpNeighbor>("omalanscan::LldpNeighbor");
+    qRegisterMetaType<omalanscan::HostInventoryResult>("omalanscan::HostInventoryResult");
 }
 
 Scanner::~Scanner() {
@@ -473,6 +486,20 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     if (!m_ouiLoaded) {
         m_oui.loadSystemDefault();
         m_ouiLoaded = true;
+    }
+
+    QSet<quint32> targetSet;
+    targetSet.reserve(total);
+    for (const quint32 ipVal : targets) {
+        targetSet.insert(ipVal);
+    }
+
+    // Pre-scan passive ARP baseline for live MAC flapping and multi-MAC detection.
+    std::mutex dupMutex;
+    DuplicateIpDetector dupDetector;
+    if (config.detectDuplicateIps) {
+        dupDetector.recordArpEntries(readAllSystemArpEntries(config.arpTablePath),
+                                     QStringLiteral("passive-arp"));
     }
 
     // Run LAN-wide mDNS sweep in parallel with Phase 1 reachability so it adds zero
@@ -552,7 +579,16 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
 
     // Phase 2: Read /proc/net/arp to attach MAC + OUI vendor and catch firewalled
     // local neighbors that responded to ARP during Phase 1.
-    const QHash<quint32, ArpEntry> arpTable = readSystemArpTable(config.arpTablePath);
+    const QVector<ArpEntry> phase2AllArp = readAllSystemArpEntries(config.arpTablePath);
+    if (config.detectDuplicateIps) {
+        std::lock_guard<std::mutex> lock(dupMutex);
+        dupDetector.recordArpEntries(phase2AllArp, QStringLiteral("passive-arp"));
+    }
+
+    QHash<quint32, ArpEntry> arpTable;
+    for (const ArpEntry &entry : phase2AllArp) {
+        arpTable.insert(entry.ipValue, entry);
+    }
     for (const quint32 ipVal : targets) {
         const auto arpIt = arpTable.constFind(ipVal);
         if (arpIt == arpTable.constEnd()) {
@@ -570,6 +606,48 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
             emit hostUpdated(rec);
         } else {
             emit hostFound(rec);
+        }
+    }
+
+    // Optional Duplicate IP active probing (ICMP broadcast + AF_PACKET ARP who-has).
+    m_lastActiveArpAvailable.store(false);
+    if (config.detectDuplicateIps && !m_cancel.load()) {
+        if (config.icmpBroadcastProbe) {
+            const auto localSubnets = detectLocalSubnets();
+            for (const LocalSubnet &subnet : localSubnets) {
+                if (m_cancel.load()) {
+                    break;
+                }
+                quint32 localIp = 0;
+                if (!parseIpv4(subnet.address, &localIp) || subnet.prefixLength >= 31) {
+                    continue;
+                }
+                const quint32 mask = subnet.prefixLength == 0 ? 0U : (~0U << (32 - subnet.prefixLength));
+                const quint32 network = localIp & mask;
+                const quint32 broadcast = network | ~mask;
+                bool overlapsTargets = false;
+                for (const quint32 ipVal : targets) {
+                    if ((ipVal & mask) == network) {
+                        overlapsTargets = true;
+                        break;
+                    }
+                }
+                if (overlapsTargets && sendSubnetBroadcastPing(broadcast, 250, &m_cancel)) {
+                    std::lock_guard<std::mutex> lock(dupMutex);
+                    dupDetector.recordArpEntries(readAllSystemArpEntries(config.arpTablePath),
+                                                 QStringLiteral("icmp-broadcast"));
+                }
+            }
+        }
+
+        if (config.activeArpProbe && !m_cancel.load()) {
+            QVector<quint32> probeTargets = alive.keys().toVector();
+            if (probeTargets.isEmpty()) {
+                probeTargets = targets;
+            }
+            bool rawAvailable = false;
+            probeActiveArp(probeTargets, 350, &dupDetector, &rawAvailable, &m_cancel);
+            m_lastActiveArpAvailable.store(rawAvailable);
         }
     }
 
@@ -654,7 +732,47 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     }
                 }
 
+                if (config.detectDuplicateIps && config.snmp.isConfigured() && !m_cancel.load()) {
+                    const QVector<ArpEntry> snmpArp = querySnmpArpTable(ipVal, config.snmp, &m_cancel);
+                    if (!snmpArp.isEmpty()) {
+                        std::lock_guard<std::mutex> lock(dupMutex);
+                        dupDetector.recordArpEntries(snmpArp, QStringLiteral("snmp-arp"));
+                    }
+                }
+
+                if (config.collectSnmpInventory && config.snmp.isConfigured() && !m_cancel.load()) {
+                    const HostInventoryResult inv = queryHostSnmpInventory(ipVal, config.snmp, &m_cancel);
+                    if (!inv.isEmpty()) {
+                        rec.systemInfo = inv.systemInfo;
+                        rec.interfaces = inv.interfaces;
+                        rec.lldpNeighbors = inv.lldpNeighbors;
+                        if (rec.hostname.isEmpty() && !inv.systemInfo.sysName.isEmpty()) {
+                            rec.hostname = inv.systemInfo.sysName;
+                        }
+                    }
+                }
+
+                if (config.detectLoopbacks && !m_cancel.load()) {
+                    const bool canTrySsh = !config.probeServices || rec.hasService(QStringLiteral("SSH"));
+                    const HostLoopbackReport loReport = detectHostLoopbacks(
+                        ipVal,
+                        rec.hostname,
+                        config.snmp,
+                        config.loopbackSshFallback,
+                        config.sshUsername,
+                        canTrySsh,
+                        &m_cancel);
+                    if (!loReport.interfaces.isEmpty()) {
+                        rec.loopbacks = loReport.interfaces;
+                        emit loopbacksFound(loReport);
+                    }
+                }
+
                 if (!m_cancel.load()) {
+                    {
+                        std::lock_guard<std::mutex> lock(aliveMutex);
+                        alive.insert(ipVal, rec);
+                    }
                     emit hostUpdated(rec);
                 }
             }
@@ -664,9 +782,19 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
         t.join();
     }
 
-    // Final ARP pass for any host whose MAC arrived during service probing.
+    // Final ARP pass for any host whose MAC arrived during service probing,
+    // plus final Duplicate IP conflict resolution & emission.
     if (!m_cancel.load()) {
-        const QHash<quint32, ArpEntry> finalArp = readSystemArpTable(config.arpTablePath);
+        const QVector<ArpEntry> finalAllArp = readAllSystemArpEntries(config.arpTablePath);
+        if (config.detectDuplicateIps) {
+            std::lock_guard<std::mutex> lock(dupMutex);
+            dupDetector.recordArpEntries(finalAllArp, QStringLiteral("passive-arp"));
+        }
+
+        QHash<quint32, ArpEntry> finalArp;
+        for (const ArpEntry &entry : finalAllArp) {
+            finalArp.insert(entry.ipValue, entry);
+        }
         for (const quint32 ipVal : aliveIps) {
             const auto arpIt = finalArp.constFind(ipVal);
             if (arpIt == finalArp.constEnd()) {
@@ -676,7 +804,37 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
             if (rec.mac.isEmpty()) {
                 rec.mac = arpIt->mac;
                 rec.vendor = m_oui.lookup(rec.mac);
+                alive.insert(ipVal, rec);
                 emit hostUpdated(rec);
+            }
+        }
+
+        if (config.detectDuplicateIps) {
+            const QVector<DuplicateIpConflict> allConflicts = dupDetector.conflicts(m_oui);
+            for (const DuplicateIpConflict &conflict : allConflicts) {
+                if (!targetSet.contains(conflict.ipValue) && !alive.contains(conflict.ipValue)) {
+                    continue;
+                }
+                emit duplicateIpFound(conflict);
+                const bool existed = alive.contains(conflict.ipValue);
+                HostRecord &rec = alive[conflict.ipValue];
+                if (!existed) {
+                    rec.ipValue = conflict.ipValue;
+                    rec.ip = conflict.ip;
+                }
+                rec.hasDuplicateIp = true;
+                rec.duplicateMacs = conflict.macs;
+                rec.duplicateTimestamp = conflict.timestamp;
+                rec.duplicateMethod = conflict.detectionMethod;
+                if (rec.mac.isEmpty() && !conflict.macs.isEmpty()) {
+                    rec.mac = conflict.macs.first().mac;
+                    rec.vendor = conflict.macs.first().vendor;
+                }
+                if (existed) {
+                    emit hostUpdated(rec);
+                } else {
+                    emit hostFound(rec);
+                }
             }
         }
     }

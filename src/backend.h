@@ -24,6 +24,8 @@ class Backend : public QObject {
     Q_PROPERTY(int totalCount READ totalCount NOTIFY progressChanged)
     Q_PROPERTY(int aliveCount READ aliveCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int newCount READ newCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(int duplicateCount READ duplicateCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(int loopbackHostCount READ loopbackHostCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
@@ -38,6 +40,18 @@ class Backend : public QObject {
     Q_PROPERTY(QString sipReflectorHost READ sipReflectorHost WRITE setSipReflectorHost NOTIFY sipReflectorHostChanged)
     Q_PROPERTY(QString sipAlgState READ sipAlgState NOTIFY sipAlgStateChanged)
     Q_PROPERTY(bool sipAlgChecking READ sipAlgChecking NOTIFY sipAlgStateChanged)
+    Q_PROPERTY(bool detectDuplicateIps READ detectDuplicateIps WRITE setDetectDuplicateIps NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool activeArpProbe READ activeArpProbe WRITE setActiveArpProbe NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool icmpBroadcastProbe READ icmpBroadcastProbe WRITE setIcmpBroadcastProbe NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool detectLoopbacks READ detectLoopbacks WRITE setDetectLoopbacks NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool loopbackSshFallback READ loopbackSshFallback WRITE setLoopbackSshFallback NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool collectSnmpInventory READ collectSnmpInventory WRITE setCollectSnmpInventory NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString sshUsername READ sshUsername WRITE setSshUsername NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString snmpVersion READ snmpVersion WRITE setSnmpVersion NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString snmpCommunity READ snmpCommunity WRITE setSnmpCommunity NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString snmpUsername READ snmpUsername WRITE setSnmpUsername NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString snmpAuthProtocol READ snmpAuthProtocol WRITE setSnmpAuthProtocol NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QString snmpAuthPassphrase READ snmpAuthPassphrase WRITE setSnmpAuthPassphrase NOTIFY moduleConfigChanged)
     Q_PROPERTY(QObject *hosts READ hosts CONSTANT)
 
 public:
@@ -54,6 +68,8 @@ public:
     int totalCount() const { return m_totalCount; }
     int aliveCount() const;
     int newCount() const;
+    int duplicateCount() const;
+    int loopbackHostCount() const;
     int favoriteCount() const { return m_favorites.count(); }
 
     bool favoritesOnly() const { return m_filterModel.favoritesOnly(); }
@@ -82,6 +98,33 @@ public:
     void setSipReflectorHost(const QString &host);
     QString sipAlgState() const { return m_sipAlgState; }
     bool sipAlgChecking() const { return m_sipAlgState == QLatin1String("checking"); }
+
+    bool detectDuplicateIps() const { return m_scanConfig.detectDuplicateIps; }
+    void setDetectDuplicateIps(bool enabled);
+    bool activeArpProbe() const { return m_scanConfig.activeArpProbe; }
+    void setActiveArpProbe(bool enabled);
+    bool icmpBroadcastProbe() const { return m_scanConfig.icmpBroadcastProbe; }
+    void setIcmpBroadcastProbe(bool enabled);
+    bool detectLoopbacks() const { return m_scanConfig.detectLoopbacks; }
+    void setDetectLoopbacks(bool enabled);
+    bool loopbackSshFallback() const { return m_scanConfig.loopbackSshFallback; }
+    void setLoopbackSshFallback(bool enabled);
+    bool collectSnmpInventory() const { return m_scanConfig.collectSnmpInventory; }
+    void setCollectSnmpInventory(bool enabled);
+    QString sshUsername() const { return m_scanConfig.sshUsername; }
+    void setSshUsername(const QString &user);
+
+    QString snmpVersion() const;
+    void setSnmpVersion(const QString &version);
+    QString snmpCommunity() const { return m_scanConfig.snmp.community; }
+    void setSnmpCommunity(const QString &community);
+    QString snmpUsername() const { return m_scanConfig.snmp.username; }
+    void setSnmpUsername(const QString &username);
+    QString snmpAuthProtocol() const { return m_scanConfig.snmp.authProtocol; }
+    void setSnmpAuthProtocol(const QString &protocol);
+    QString snmpAuthPassphrase() const { return m_scanConfig.snmp.authPassphrase; }
+    void setSnmpAuthPassphrase(const QString &passphrase);
+
     QObject *hosts() { return &m_filterModel; }
 
     Q_INVOKABLE void startScan();
@@ -98,8 +141,10 @@ public:
     Q_INVOKABLE bool sendWakeOnLan(const QString &mac);
     Q_INVOKABLE void copyText(const QString &text);
     Q_INVOKABLE bool openService(const QString &serviceName, const QString &ip, int port = 0);
-    Q_INVOKABLE void exportCsv();
-    Q_INVOKABLE bool exportCsvToFile(const QString &filePath);
+    Q_INVOKABLE void exportCsv(const QString &level = QStringLiteral("full"));
+    Q_INVOKABLE bool exportCsvToFile(const QString &filePath, const QString &level = QStringLiteral("full"));
+    Q_INVOKABLE void exportJson(const QString &level = QStringLiteral("full"));
+    Q_INVOKABLE bool exportJsonToFile(const QString &filePath, const QString &level = QStringLiteral("full"));
     Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
 
     // Populates the model directly for offline tests and --demo visual captures.
@@ -123,6 +168,7 @@ signals:
     void noticeChanged();
     void sipReflectorHostChanged();
     void sipAlgStateChanged();
+    void moduleConfigChanged();
 
 private:
     void seedOfflineFavorites();

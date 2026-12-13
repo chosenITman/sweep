@@ -2,14 +2,17 @@
 
 #include "portalfilepicker.h"
 #include "range.h"
+#include "report.h"
 #include "sipalg.h"
 #include "wol.h"
 
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
@@ -100,6 +103,140 @@ int Backend::newCount() const {
         }
     }
     return count;
+}
+
+int Backend::duplicateCount() const {
+    int count = 0;
+    for (const auto &host : m_hostModel.records()) {
+        if (host.hasDuplicateIp) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+int Backend::loopbackHostCount() const {
+    int count = 0;
+    for (const auto &host : m_hostModel.records()) {
+        if (!host.loopbacks.isEmpty()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void Backend::setDetectDuplicateIps(bool enabled) {
+    if (m_scanConfig.detectDuplicateIps == enabled) {
+        return;
+    }
+    m_scanConfig.detectDuplicateIps = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setActiveArpProbe(bool enabled) {
+    if (m_scanConfig.activeArpProbe == enabled) {
+        return;
+    }
+    m_scanConfig.activeArpProbe = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setIcmpBroadcastProbe(bool enabled) {
+    if (m_scanConfig.icmpBroadcastProbe == enabled) {
+        return;
+    }
+    m_scanConfig.icmpBroadcastProbe = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setDetectLoopbacks(bool enabled) {
+    if (m_scanConfig.detectLoopbacks == enabled) {
+        return;
+    }
+    m_scanConfig.detectLoopbacks = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setLoopbackSshFallback(bool enabled) {
+    if (m_scanConfig.loopbackSshFallback == enabled) {
+        return;
+    }
+    m_scanConfig.loopbackSshFallback = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setCollectSnmpInventory(bool enabled) {
+    if (m_scanConfig.collectSnmpInventory == enabled) {
+        return;
+    }
+    m_scanConfig.collectSnmpInventory = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setSshUsername(const QString &user) {
+    const QString trimmed = user.trimmed();
+    if (m_scanConfig.sshUsername == trimmed) {
+        return;
+    }
+    m_scanConfig.sshUsername = trimmed;
+    emit moduleConfigChanged();
+}
+
+QString Backend::snmpVersion() const {
+    if (m_scanConfig.snmp.version == omalanscan::SnmpVersion::V2c) {
+        return QStringLiteral("2c");
+    }
+    if (m_scanConfig.snmp.version == omalanscan::SnmpVersion::V3) {
+        return QStringLiteral("3");
+    }
+    return QStringLiteral("none");
+}
+
+void Backend::setSnmpVersion(const QString &version) {
+    const QString v = version.trimmed().toLower();
+    omalanscan::SnmpVersion target = omalanscan::SnmpVersion::None;
+    if (v == QLatin1String("2c") || v == QLatin1String("2")) {
+        target = omalanscan::SnmpVersion::V2c;
+    } else if (v == QLatin1String("3")) {
+        target = omalanscan::SnmpVersion::V3;
+    }
+    if (m_scanConfig.snmp.version == target) {
+        return;
+    }
+    m_scanConfig.snmp.version = target;
+    emit moduleConfigChanged();
+}
+
+void Backend::setSnmpCommunity(const QString &community) {
+    if (m_scanConfig.snmp.community == community) {
+        return;
+    }
+    m_scanConfig.snmp.community = community;
+    emit moduleConfigChanged();
+}
+
+void Backend::setSnmpUsername(const QString &username) {
+    if (m_scanConfig.snmp.username == username) {
+        return;
+    }
+    m_scanConfig.snmp.username = username;
+    emit moduleConfigChanged();
+}
+
+void Backend::setSnmpAuthProtocol(const QString &protocol) {
+    if (m_scanConfig.snmp.authProtocol == protocol) {
+        return;
+    }
+    m_scanConfig.snmp.authProtocol = protocol;
+    emit moduleConfigChanged();
+}
+
+void Backend::setSnmpAuthPassphrase(const QString &passphrase) {
+    if (m_scanConfig.snmp.authPassphrase == passphrase) {
+        return;
+    }
+    m_scanConfig.snmp.authPassphrase = passphrase;
+    emit moduleConfigChanged();
 }
 
 void Backend::setFavoritesOnly(bool enabled) {
@@ -421,38 +558,34 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
     return false;
 }
 
-void Backend::exportCsv() {
+void Backend::exportCsv(const QString &level) {
     if (m_hostModel.rowCount() == 0) {
         return;
     }
+    const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
-    const QString suggested = QStringLiteral("omalanscan-%1.csv").arg(stamp);
+    const QString suggested = QStringLiteral("omalanscan-%1-%2.csv").arg(cleanLevel, stamp);
     m_filePicker->saveFile(
         QStringLiteral("Export CSV"),
         suggested,
         QStringLiteral("CSV files"),
         QStringLiteral("*.csv"),
-        [this](const QString &path, const QString &error) {
+        [this, cleanLevel](const QString &path, const QString &error) {
             if (!error.isEmpty()) {
                 setLastError(error);
                 return;
             }
             if (!path.isEmpty()) {
-                exportCsvToFile(path);
+                exportCsvToFile(path, cleanLevel);
             }
         });
 }
 
 QString Backend::escapeCsvField(const QString &value) {
-    if (!value.contains(',') && !value.contains('"') && !value.contains('\n') && !value.contains('\r')) {
-        return value;
-    }
-    QString escaped = value;
-    escaped.replace(QStringLiteral("\""), QStringLiteral("\"\""));
-    return QStringLiteral("\"%1\"").arg(escaped);
+    return omalanscan::escapeCsvField(value);
 }
 
-bool Backend::exportCsvToFile(const QString &filePath) {
+bool Backend::exportCsvToFile(const QString &filePath, const QString &level) {
     if (filePath.trimmed().isEmpty()) {
         setLastError(QStringLiteral("Export path is empty"));
         return false;
@@ -465,22 +598,67 @@ bool Backend::exportCsvToFile(const QString &filePath) {
         return false;
     }
 
-    QByteArray out = "IP,Hostname,MAC,Vendor,Workgroup,LatencyMs,Services\n";
-    for (const auto &host : m_hostModel.records()) {
-        const QString latency = host.latencyMs >= 0 ? QString::number(host.latencyMs) : QString();
-        const QStringList cols = {
-            escapeCsvField(host.ip),
-            escapeCsvField(host.hostname),
-            escapeCsvField(host.mac),
-            escapeCsvField(host.vendor),
-            escapeCsvField(host.workgroup),
-            escapeCsvField(latency),
-            escapeCsvField(host.serviceSummary()),
-        };
-        out.append(cols.join(',').toUtf8());
-        out.append('\n');
+    const omalanscan::ExportLevel parsedLevel = omalanscan::parseExportLevel(level);
+    const QByteArray out = omalanscan::buildComprehensiveCsv(m_hostModel.records(), parsedLevel);
+    if (file.write(out) != out.size() || !file.commit()) {
+        setLastError(file.errorString());
+        return false;
     }
 
+    setLastError({});
+    setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
+    return true;
+}
+
+void Backend::exportJson(const QString &level) {
+    if (m_hostModel.rowCount() == 0) {
+        return;
+    }
+    const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
+    const QString suggested = QStringLiteral("omalanscan-%1-%2.json").arg(cleanLevel, stamp);
+    m_filePicker->saveFile(
+        QStringLiteral("Export JSON"),
+        suggested,
+        QStringLiteral("JSON files"),
+        QStringLiteral("*.json"),
+        [this, cleanLevel](const QString &path, const QString &error) {
+            if (!error.isEmpty()) {
+                setLastError(error);
+                return;
+            }
+            if (!path.isEmpty()) {
+                exportJsonToFile(path, cleanLevel);
+            }
+        });
+}
+
+bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
+    if (filePath.trimmed().isEmpty()) {
+        setLastError(QStringLiteral("Export path is empty"));
+        return false;
+    }
+
+    QSaveFile file(filePath);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        setLastError(file.errorString());
+        return false;
+    }
+
+    omalanscan::ReportContext ctx;
+    const QString ver = QCoreApplication::applicationVersion();
+    ctx.appVersion = ver.isEmpty() ? QStringLiteral("0.2.0") : ver;
+    ctx.range = m_targetRange;
+    ctx.totalTargets = m_totalCount;
+    ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
+    ctx.sipReflectorHost = m_sipReflectorHost;
+    ctx.sipAlgStatus = m_sipAlgState;
+    ctx.lanContext = omalanscan::collectLanContext(m_scanConfig.arpTablePath);
+
+    const omalanscan::ExportLevel parsedLevel = omalanscan::parseExportLevel(level);
+    const QJsonObject root = omalanscan::buildUnifiedReportJson(ctx, m_hostModel.records(), parsedLevel);
+    const QByteArray out = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(out) != out.size() || !file.commit()) {
         setLastError(file.errorString());
         return false;
@@ -563,15 +741,56 @@ void Backend::loadDemoFixtures() {
         return r;
     };
 
+    HostRecord gw = makeHost("192.0.2.1", "gateway.lan", "74:83:C2:01:02:03", "Ubiquiti Inc", "", 1, true, false, false,
+                             {{"HTTPS", 443, ""}, {"SSH", 22, ""}});
+    gw.loopbacks = {
+        LoopbackInterface {24, QStringLiteral("Loopback0"), QStringLiteral("up"),
+                           {LoopbackAddress {QStringLiteral("10.255.0.1"), QStringLiteral("255.255.255.255")}},
+                           QStringLiteral("snmp")},
+    };
+    gw.systemInfo.sysDescr = QStringLiteral("UniFi Dream Machine Pro 4.1.13");
+    gw.systemInfo.sysName = QStringLiteral("gateway.lan");
+    gw.systemInfo.sysLocation = QStringLiteral("Main Rack U1");
+    gw.systemInfo.uptimeTicks = 123456700;
+    gw.systemInfo.uptimeFormatted = formatTimeticks(gw.systemInfo.uptimeTicks);
+    gw.systemInfo.model = QStringLiteral("UDM-Pro");
+    gw.systemInfo.serialNumber = QStringLiteral("DEMO-0001");
+    gw.interfaces = {
+        NetworkInterfaceSummary {1, QStringLiteral("eth0"), 6, QStringLiteral("up"), 1000, QStringLiteral("74:83:C2:01:02:03")},
+        NetworkInterfaceSummary {2, QStringLiteral("sfp+1"), 6, QStringLiteral("up"), 10000, QStringLiteral("74:83:C2:01:02:04")},
+    };
+    gw.lldpNeighbors = {
+        LldpNeighbor {QStringLiteral("sfp+1"), QStringLiteral("core-sw01.lan"), QStringLiteral("Gi0/24"),
+                      QStringLiteral("Uplink to Core"), QStringLiteral("74:83:C2:AA:BB:01"), QStringLiteral("USW-Pro-24")},
+    };
+
+    HostRecord pve = makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2, true, true, false,
+                              {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, ""}});
+    pve.loopbacks = {
+        LoopbackInterface {1, QStringLiteral("lo"), QStringLiteral("up"),
+                           {LoopbackAddress {QStringLiteral("127.0.0.1"), QStringLiteral("255.0.0.0")}},
+                           QStringLiteral("snmp")},
+    };
+    pve.systemInfo.sysDescr = QStringLiteral("Linux pve-node01 6.12.118-pve x86_64");
+    pve.systemInfo.uptimeTicks = 246912000;
+    pve.systemInfo.uptimeFormatted = formatTimeticks(pve.systemInfo.uptimeTicks);
+
+    HostRecord ws = makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4, true, false, false,
+                             {{"RDP", 3389, ""}, {"SMB", 445, ""}});
+    ws.hasDuplicateIp = true;
+    ws.duplicateMethod = QStringLiteral("active-arp");
+    ws.duplicateTimestamp = QStringLiteral("2026-01-15T12:00:00Z");
+    ws.duplicateMacs = {
+        MacVendorEntry {QStringLiteral("00:1B:21:44:55:66"), QStringLiteral("Intel Corporate"), QStringLiteral("active-arp")},
+        MacVendorEntry {QStringLiteral("B8:27:EB:99:AA:BB"), QStringLiteral("Raspberry Pi Foundation"), QStringLiteral("active-arp")},
+    };
+
     loadFixtureHosts({
-        makeHost("192.0.2.1", "gateway.lan", "74:83:C2:01:02:03", "Ubiquiti Inc", "", 1, true, false, false,
-                 {{"HTTPS", 443, ""}, {"SSH", 22, ""}}),
-        makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2, true, true, false,
-                 {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, ""}}),
+        gw,
+        pve,
         makeHost("192.0.2.25", "nas-vault.lan", "00:11:32:AA:BB:CC", "Synology Incorporated", "OFFICE", 3, true, false, false,
                  {{"HTTP", 80, "DiskStation"}, {"SSH", 22, ""}, {"SMB", 445, ""}}),
-        makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4, true, false, false,
-                 {{"RDP", 3389, ""}, {"SMB", 445, ""}}),
+        ws,
         makeHost("192.0.2.50", "backup-nas.lan", "00:11:32:DE:AD:BE", "Synology Incorporated", "OFFICE", -1, false, true, false,
                  {}),
         makeHost("192.0.2.88", "pihole.lan", "B8:27:EB:77:88:99", "Raspberry Pi Foundation", "", 2, true, false, true,

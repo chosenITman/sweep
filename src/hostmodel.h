@@ -1,5 +1,9 @@
 #pragma once
 
+#include "dupdetect.h"
+#include "inventory.h"
+#include "loopback.h"
+
 #include <QAbstractListModel>
 #include <QSortFilterProxyModel>
 #include <QString>
@@ -32,9 +36,23 @@ struct HostRecord {
     bool favorite = false;
     bool newlyDiscovered = false;
     QVector<ServiceInfo> services;
+    bool hasDuplicateIp = false;
+    QVector<MacVendorEntry> duplicateMacs;
+    QString duplicateTimestamp;
+    QString duplicateMethod;
+    QVector<LoopbackInterface> loopbacks;
+    SnmpSystemInfo systemInfo;
+    QVector<NetworkInterfaceSummary> interfaces;
+    QVector<LldpNeighbor> lldpNeighbors;
 
     bool hasService(const QString &serviceName) const;
     QString serviceSummary() const;
+    QString serviceDetailsSummary() const;
+    QString duplicateSummary() const;
+    QString loopbackSummary() const;
+    QString modelSerialSummary() const;
+    QString interfacesSummary() const;
+    QString lldpSummary() const;
 };
 
 // QAbstractListModel storing discovered hosts sorted ascending by IPv4 address.
@@ -64,6 +82,22 @@ public:
         OnlineRole,
         FavoriteRole,
         NewlyDiscoveredRole,
+        HasDuplicateIpRole,
+        DuplicateMacsRole,
+        DuplicateSummaryRole,
+        DuplicateTimestampRole,
+        DuplicateMethodRole,
+        HasLoopbacksRole,
+        LoopbacksRole,
+        LoopbackSummaryRole,
+        HasHardwareInfoRole,
+        HardwareOsRole,
+        ModelSerialRole,
+        UptimeRole,
+        LocationRole,
+        InterfacesSummaryRole,
+        LldpNeighborsRole,
+        LldpSummaryRole,
     };
 
     explicit HostModel(QObject *parent = nullptr);
@@ -85,6 +119,9 @@ signals:
 
 private:
     static QVariantList servicesToVariantList(const QVector<ServiceInfo> &services);
+    static QVariantList duplicateMacsToVariantList(const QVector<MacVendorEntry> &macs);
+    static QVariantList loopbacksToVariantList(const QVector<LoopbackInterface> &loopbacks);
+    static QVariantList lldpToVariantList(const QVector<LldpNeighbor> &neighbors);
 
     QVector<HostRecord> m_hosts;
 };

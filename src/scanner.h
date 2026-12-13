@@ -1,7 +1,10 @@
 #pragma once
 
+#include "dupdetect.h"
 #include "hostmodel.h"
+#include "loopback.h"
 #include "oui.h"
+#include "snmp.h"
 
 #include <QByteArray>
 #include <QObject>
@@ -26,6 +29,14 @@ struct ScanConfig {
     bool resolveNames = true;
     bool enableMdns = true;
     bool grabHttpTitles = true;
+    bool detectDuplicateIps = true;
+    bool activeArpProbe = true;
+    bool icmpBroadcastProbe = false;
+    bool detectLoopbacks = false;
+    bool loopbackSshFallback = false;
+    bool collectSnmpInventory = true;
+    QString sshUsername;
+    SnmpCredentials snmp;
     QVector<QPair<QString, quint16>> customServicePorts;
     QString arpTablePath = QStringLiteral("/proc/net/arp");
 };
@@ -54,6 +65,7 @@ public:
     ~Scanner() override;
 
     bool isRunning() const { return m_running.load(); }
+    bool lastActiveArpAvailable() const { return m_lastActiveArpAvailable.load(); }
 
     void start(const QVector<quint32> &targets, const ScanConfig &config = ScanConfig());
     void stop();
@@ -61,6 +73,8 @@ public:
 signals:
     void hostFound(const omalanscan::HostRecord &record);
     void hostUpdated(const omalanscan::HostRecord &record);
+    void duplicateIpFound(const omalanscan::DuplicateIpConflict &conflict);
+    void loopbacksFound(const omalanscan::HostLoopbackReport &report);
     void progressChanged(int scanned, int total);
     void finished(bool cancelled);
 
@@ -71,6 +85,7 @@ private:
     bool m_ouiLoaded = false;
     std::atomic<bool> m_running {false};
     std::atomic<bool> m_cancel {false};
+    std::atomic<bool> m_lastActiveArpAvailable {false};
     std::thread m_coordinator;
 };
 

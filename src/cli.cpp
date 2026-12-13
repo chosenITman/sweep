@@ -2,8 +2,10 @@
 
 #include "arp.h"
 #include "hostmodel.h"
+#include "inventory.h"
 #include "profiles.h"
 #include "range.h"
+#include "report.h"
 #include "scanner.h"
 #include "wol.h"
 
@@ -30,12 +32,32 @@ void printUsage() {
         << "  omalanscan wol <mac> [options]          Send a Wake-on-LAN magic packet\n"
         << "  omalanscan --help | --version           Show help or version\n\n"
         << "Scan options:\n"
-        << "  --json                Output machine-readable JSON\n"
-        << "  --ports <spec>        Custom TCP ports (e.g. \"22, 80, Proxmox:8006\")\n"
-        << "  --profile <name>      Load target range and ports from a saved profile\n"
-        << "  --no-mdns             Skip mDNS / Bonjour discovery\n"
-        << "  --no-services         Skip TCP service port probing\n"
-        << "  --no-names            Skip reverse DNS and NetBIOS resolution\n\n"
+        << "  --json                  Output unified JSON report\n"
+        << "  --csv                   Output CSV report\n"
+        << "  --level <lvl>           Export detail level: summary, standard, diagnostics, full (default: full)\n"
+        << "  --ports <spec>          Custom TCP ports (e.g. \"22, 80, Proxmox:8006\")\n"
+        << "  --profile <name>        Load target range and ports from a saved profile\n"
+        << "  --no-mdns               Skip mDNS / Bonjour discovery\n"
+        << "  --no-services           Skip TCP service port probing\n"
+        << "  --no-names              Skip reverse DNS and NetBIOS resolution\n"
+        << "  --duplicate-ip          Enable Duplicate IP detection (default: on)\n"
+        << "  --no-duplicate-ip       Disable Duplicate IP detection\n"
+        << "  --active-arp            Enable active ARP who-has probes (default: on)\n"
+        << "  --no-active-arp         Disable active ARP who-has probes\n"
+        << "  --icmp-broadcast        Enable optional subnet ICMP broadcast probe\n"
+        << "  --loopback              Enable Loopback interface detection\n"
+        << "  --no-loopback           Disable Loopback interface detection\n"
+        << "  --loopback-ssh          Enable optional SSH fallback for Loopback detection\n"
+        << "  --ssh-user <user>       SSH username for optional Loopback SSH fallback\n"
+        << "  --inventory             Collect SNMP hardware, OS, interfaces & LLDP (default: on)\n"
+        << "  --no-inventory          Skip SNMP hardware/interface/LLDP inventory\n"
+        << "  --snmp-community <str>  SNMPv2c community string (enables SNMP walks)\n"
+        << "  --snmp-version <2c|3>   SNMP protocol version (2c or 3)\n"
+        << "  --snmp-user <user>      SNMPv3 USM username\n"
+        << "  --snmp-auth-proto <p>   SNMPv3 auth protocol (SHA, SHA256, MD5)\n"
+        << "  --snmp-auth-pass <pw>   SNMPv3 auth passphrase\n"
+        << "  --snmp-port <port>      SNMP UDP port (default 161)\n"
+        << "  --arp-table <path>      Override ARP table path (default /proc/net/arp)\n\n"
         << "Wake-on-LAN options:\n"
         << "  --broadcast <ip>      Destination IPv4 broadcast address (default 255.255.255.255)\n"
         << "  --port <port>         Destination UDP port (default 9)\n"
@@ -45,27 +67,6 @@ void printUsage() {
         << "  omalanscan scan --json > lan-scan.json\n"
         << "  omalanscan scan | tee lan-scan.log\n"
         << "  omalanscan scan 192.168.1.0/24 --ports \"22, 80, Proxmox:8006\"\n";
-}
-
-QJsonObject hostToJson(const HostRecord &host) {
-    QJsonObject obj;
-    obj.insert(QStringLiteral("ip"), host.ip);
-    obj.insert(QStringLiteral("hostname"), host.hostname);
-    obj.insert(QStringLiteral("mac"), host.mac);
-    obj.insert(QStringLiteral("vendor"), host.vendor);
-    obj.insert(QStringLiteral("workgroup"), host.workgroup);
-    obj.insert(QStringLiteral("latencyMs"), host.latencyMs);
-
-    QJsonArray services;
-    for (const ServiceInfo &svc : host.services) {
-        QJsonObject s;
-        s.insert(QStringLiteral("name"), svc.name);
-        s.insert(QStringLiteral("port"), svc.port);
-        s.insert(QStringLiteral("detail"), svc.detail);
-        services.append(s);
-    }
-    obj.insert(QStringLiteral("services"), services);
-    return obj;
 }
 
 int runSubnets(const QStringList &args) {
@@ -169,23 +170,125 @@ int runWol(const QStringList &args) {
     return 0;
 }
 
-int runScan(const QStringList &args) {
+int runScan(const QStringList &args, const QString &version) {
     QString targetSpec;
     QString portsSpec;
     QString profileName;
     bool asJson = false;
+    bool asCsv = false;
+    ExportLevel exportLevel = ExportLevel::Full;
     ScanConfig config;
 
     for (int i = 2; i < args.size(); ++i) {
         const QString &arg = args.at(i);
         if (arg == QStringLiteral("--json")) {
             asJson = true;
+        } else if (arg == QStringLiteral("--csv")) {
+            asCsv = true;
+        } else if (arg == QStringLiteral("--level")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --level\n";
+                return 1;
+            }
+            bool ok = false;
+            exportLevel = parseExportLevel(args.at(++i), &ok);
+            if (!ok) {
+                QTextStream(stderr) << "Invalid --level (expected summary, standard, diagnostics, or full)\n";
+                return 1;
+            }
         } else if (arg == QStringLiteral("--no-mdns")) {
             config.enableMdns = false;
         } else if (arg == QStringLiteral("--no-services")) {
             config.probeServices = false;
         } else if (arg == QStringLiteral("--no-names")) {
             config.resolveNames = false;
+        } else if (arg == QStringLiteral("--duplicate-ip")) {
+            config.detectDuplicateIps = true;
+        } else if (arg == QStringLiteral("--no-duplicate-ip")) {
+            config.detectDuplicateIps = false;
+        } else if (arg == QStringLiteral("--active-arp")) {
+            config.activeArpProbe = true;
+        } else if (arg == QStringLiteral("--no-active-arp")) {
+            config.activeArpProbe = false;
+        } else if (arg == QStringLiteral("--icmp-broadcast")) {
+            config.icmpBroadcastProbe = true;
+        } else if (arg == QStringLiteral("--loopback")) {
+            config.detectLoopbacks = true;
+        } else if (arg == QStringLiteral("--no-loopback")) {
+            config.detectLoopbacks = false;
+        } else if (arg == QStringLiteral("--loopback-ssh")) {
+            config.detectLoopbacks = true;
+            config.loopbackSshFallback = true;
+        } else if (arg == QStringLiteral("--inventory")) {
+            config.collectSnmpInventory = true;
+        } else if (arg == QStringLiteral("--no-inventory")) {
+            config.collectSnmpInventory = false;
+        } else if (arg == QStringLiteral("--ssh-user")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --ssh-user\n";
+                return 1;
+            }
+            config.sshUsername = args.at(++i);
+        } else if (arg == QStringLiteral("--snmp-community")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-community\n";
+                return 1;
+            }
+            config.snmp.community = args.at(++i);
+            if (config.snmp.version == SnmpVersion::None) {
+                config.snmp.version = SnmpVersion::V2c;
+            }
+        } else if (arg == QStringLiteral("--snmp-version")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-version\n";
+                return 1;
+            }
+            const QString ver = args.at(++i).trimmed().toLower();
+            if (ver == QLatin1String("2c") || ver == QLatin1String("2")) {
+                config.snmp.version = SnmpVersion::V2c;
+            } else if (ver == QLatin1String("3")) {
+                config.snmp.version = SnmpVersion::V3;
+            } else {
+                QTextStream(stderr) << "Invalid --snmp-version (expected 2c or 3)\n";
+                return 1;
+            }
+        } else if (arg == QStringLiteral("--snmp-user")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-user\n";
+                return 1;
+            }
+            config.snmp.username = args.at(++i);
+            config.snmp.version = SnmpVersion::V3;
+        } else if (arg == QStringLiteral("--snmp-auth-proto")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-auth-proto\n";
+                return 1;
+            }
+            config.snmp.authProtocol = args.at(++i);
+        } else if (arg == QStringLiteral("--snmp-auth-pass")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-auth-pass\n";
+                return 1;
+            }
+            config.snmp.authPassphrase = args.at(++i);
+        } else if (arg == QStringLiteral("--snmp-port")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --snmp-port\n";
+                return 1;
+            }
+            bool ok = false;
+            const int p = args.at(++i).toInt(&ok);
+            if (!ok || p < 1 || p > 65535) {
+                QTextStream(stderr) << "Invalid SNMP port\n";
+                return 1;
+            }
+            config.snmp.port = static_cast<quint16>(p);
+        } else if (arg == QStringLiteral("--arp-table")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --arp-table\n";
+                return 1;
+            }
+            config.arpTablePath = args.at(++i);
         } else if (arg == QStringLiteral("--ports")) {
             if (i + 1 >= args.size()) {
                 QTextStream(stderr) << "Missing value for --ports\n";
@@ -264,22 +367,28 @@ int runScan(const QStringList &args) {
     scanner.start(parsedRange.hosts, config);
     loop.exec();
 
+    if (asCsv) {
+        QTextStream(stdout) << QString::fromUtf8(buildComprehensiveCsv(model.records(), exportLevel));
+        return 0;
+    }
+
     if (asJson) {
-        QJsonArray hostsArr;
-        for (const HostRecord &h : model.records()) {
-            hostsArr.append(hostToJson(h));
-        }
-        QJsonObject root;
-        root.insert(QStringLiteral("range"), targetSpec);
-        root.insert(QStringLiteral("totalTargets"), parsedRange.hosts.size());
-        root.insert(QStringLiteral("aliveCount"), model.rowCount());
-        root.insert(QStringLiteral("hosts"), hostsArr);
+        ReportContext ctx;
+        ctx.appVersion = version;
+        ctx.range = targetSpec;
+        ctx.totalTargets = parsedRange.hosts.size();
+        ctx.activeArpAvailable = scanner.lastActiveArpAvailable();
+        ctx.lanContext = collectLanContext(config.arpTablePath);
+        const QJsonObject root = buildUnifiedReportJson(ctx, model.records(), exportLevel);
         QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
         return 0;
     }
 
     std::printf("%-16s %-24s %-18s %-24s %-20s %s\n",
                 "IP", "HOSTNAME", "MAC", "VENDOR", "SERVICES", "PING");
+    QVector<HostRecord> duplicateHosts;
+    QVector<HostRecord> loopbackHosts;
+    QVector<HostRecord> lldpHosts;
     for (const HostRecord &h : model.records()) {
         const QString ping = h.latencyMs >= 0 ? QStringLiteral("%1 ms").arg(h.latencyMs) : QStringLiteral("-");
         std::printf("%-16s %-24s %-18s %-24s %-20s %s\n",
@@ -289,6 +398,48 @@ int runScan(const QStringList &args) {
                     qPrintable(h.vendor.isEmpty() ? QStringLiteral("-") : h.vendor),
                     qPrintable(h.serviceSummary().isEmpty() ? QStringLiteral("-") : h.serviceSummary()),
                     qPrintable(ping));
+        if (h.hasDuplicateIp) {
+            duplicateHosts.append(h);
+        }
+        if (!h.loopbacks.isEmpty()) {
+            loopbackHosts.append(h);
+        }
+        if (!h.lldpNeighbors.isEmpty()) {
+            lldpHosts.append(h);
+        }
+    }
+
+    if (!duplicateHosts.isEmpty()) {
+        std::printf("\nDuplicate IP Conflicts (%lld):\n", static_cast<long long>(duplicateHosts.size()));
+        for (const HostRecord &h : duplicateHosts) {
+            std::printf("  %-16s [%s] %s (%s)\n",
+                        qPrintable(h.ip),
+                        qPrintable(h.duplicateTimestamp),
+                        qPrintable(h.duplicateSummary()),
+                        qPrintable(h.duplicateMethod));
+        }
+    }
+
+    if (!loopbackHosts.isEmpty()) {
+        const long long loCount = static_cast<long long>(loopbackHosts.size());
+        std::printf("\nLoopback Interfaces (%lld %s):\n", loCount, loCount == 1 ? "host" : "hosts");
+        for (const HostRecord &h : loopbackHosts) {
+            const QString label = h.hostname.isEmpty() ? h.ip : QStringLiteral("%1 (%2)").arg(h.ip, h.hostname);
+            std::printf("  %s -> %s\n",
+                        qPrintable(label),
+                        qPrintable(h.loopbackSummary()));
+        }
+    }
+
+    if (!lldpHosts.isEmpty()) {
+        const long long lldpCount = static_cast<long long>(lldpHosts.size());
+        std::printf("\nLLDP Neighbors (%lld %s):\n", lldpCount, lldpCount == 1 ? "host" : "hosts");
+        for (const HostRecord &h : lldpHosts) {
+            const QString label = h.hostname.isEmpty() ? h.ip : QStringLiteral("%1 (%2)").arg(h.ip, h.hostname);
+            std::printf("  %s -> %s\n",
+                        qPrintable(label),
+                        qPrintable(h.lldpSummary()));
+        }
     }
     return 0;
 }
@@ -329,7 +480,7 @@ int runCli(const QStringList &args, const QString &version) {
         return runWol(args);
     }
     if (cmd == QStringLiteral("scan")) {
-        return runScan(args);
+        return runScan(args, version);
     }
 
     QTextStream(stderr) << "Unknown command: " << cmd << "\nRun 'omalanscan --help' for usage.\n";

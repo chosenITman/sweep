@@ -19,14 +19,14 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
     readonly property color borderColor: theme.colors.selection || theme.foreground
     readonly property color mutedColor: Qt.alpha(theme.foreground, 0.72)
-    readonly property color errorColor: theme.colors.red || theme.accent
-    readonly property color onlineColor: theme.colors.green || theme.accent
+    readonly property color errorColor: theme.colors.red || theme.colors.color1 || "#f38ba8"
+    readonly property color onlineColor: theme.colors.green || theme.colors.color2 || theme.accent
 
     property string expandedIp: ""
 
@@ -125,9 +125,19 @@ ApplicationWindow {
         onActivated: profilesDialog.open()
     }
     Shortcut {
+        sequence: "M"
+        enabled: !win.typing && !help.opened
+        onActivated: modulesDialog.open()
+    }
+    Shortcut {
         sequence: "Ctrl+E"
         enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportCsv()
+    }
+    Shortcut {
+        sequence: "Ctrl+J"
+        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        onActivated: backend.exportJson()
     }
     Shortcut {
         sequence: "Escape"
@@ -222,11 +232,120 @@ ApplicationWindow {
                     Button {
                         id: exportButton
                         objectName: "exportButton"
-                        text: qsTr("Export CSV")
+                        text: qsTr("Export ▾")
                         enabled: backend.aliveCount > 0 || backend.hosts.count > 0
                         Material.roundedScale: theme.radius
                         focusPolicy: Qt.NoFocus
-                        onClicked: backend.exportCsv()
+                        onClicked: exportMenu.open()
+
+                        Menu {
+                            id: exportMenu
+                            objectName: "exportMenu"
+                            x: win.rightToLeft ? 0 : exportButton.width - width
+                            y: exportButton.height + 4
+                            width: 340
+                            background: Rectangle {
+                                color: theme.background
+                                border.color: win.borderColor
+                                radius: theme.radius
+                            }
+
+                            MenuItem {
+                                objectName: "exportSummaryItem"
+                                implicitHeight: 48
+                                onTriggered: backend.exportCsv("summary")
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("1. Quick Summary (.csv)")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("IP, Status, Hostname, MAC, Vendor, Ping")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MenuItem {
+                                objectName: "exportStandardItem"
+                                implicitHeight: 48
+                                onTriggered: backend.exportCsv("standard")
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("2. Standard Scan (.csv)")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("+ Workgroup, New/Favorite, Services & Banners")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MenuItem {
+                                objectName: "exportDiagnosticsItem"
+                                implicitHeight: 48
+                                onTriggered: backend.exportCsv("diagnostics")
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("3. Network Diagnostics (.csv)")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("+ Duplicate IP Conflicts & Loopbacks")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MenuItem {
+                                objectName: "exportFullAuditItem"
+                                implicitHeight: 48
+                                onTriggered: backend.exportJson("full")
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("4. Full LAN Audit (.json)")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.accent
+                                    }
+                                    Label {
+                                        text: qsTr("+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -297,6 +416,15 @@ ApplicationWindow {
                     onClicked: profilesDialog.open()
                 }
 
+                Button {
+                    id: modulesButton
+                    objectName: "modulesButton"
+                    text: qsTr("Modules")
+                    Material.roundedScale: theme.radius
+                    focusPolicy: Qt.NoFocus
+                    onClicked: modulesDialog.open()
+                }
+
                 Label {
                     objectName: "hostCountLabel"
                     text: {
@@ -320,7 +448,10 @@ ApplicationWindow {
                 TextField {
                     id: sipReflectorField
                     objectName: "sipReflectorField"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 110
                     Layout.preferredWidth: 210
+                    Layout.maximumWidth: 210
                     text: backend.sipReflectorHost
                     placeholderText: qsTr("SIP reflector IP (UDP 5060)")
                     selectByMouse: true
@@ -510,6 +641,21 @@ ApplicationWindow {
                         required property bool online
                         required property bool favorite
                         required property bool newlyDiscovered
+                        required property bool hasDuplicateIp
+                        required property string duplicateSummary
+                        required property string duplicateTimestamp
+                        required property string duplicateMethod
+                        required property bool hasLoopbacks
+                        required property var loopbacks
+                        required property string loopbackSummary
+                        required property bool hasHardwareInfo
+                        required property string hardwareOs
+                        required property string modelSerial
+                        required property string uptime
+                        required property string location
+                        required property string interfacesSummary
+                        required property var lldpNeighbors
+                        required property string lldpSummary
 
                         readonly property bool selected: ListView.isCurrentItem
                         readonly property bool expanded: win.expandedIp === ip
@@ -607,6 +753,44 @@ ApplicationWindow {
                                                 font.bold: true
                                             }
                                         }
+
+                                        Rectangle {
+                                            visible: hostRow.hasDuplicateIp
+                                            Layout.preferredWidth: dupBadgeLabel.implicitWidth + 10
+                                            Layout.preferredHeight: 18
+                                            radius: Math.min(3, theme.radius)
+                                            color: Qt.alpha(win.errorColor, 0.22)
+                                            border.width: 1
+                                            border.color: win.errorColor
+
+                                            Label {
+                                                id: dupBadgeLabel
+                                                anchors.centerIn: parent
+                                                text: qsTr("DUP IP")
+                                                color: win.errorColor
+                                                font.pixelSize: 10
+                                                font.bold: true
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            visible: hostRow.hasLoopbacks
+                                            Layout.preferredWidth: loBadgeLabel.implicitWidth + 10
+                                            Layout.preferredHeight: 18
+                                            radius: Math.min(3, theme.radius)
+                                            color: Qt.alpha(theme.accent, 0.18)
+                                            border.width: 1
+                                            border.color: theme.accent
+
+                                            Label {
+                                                id: loBadgeLabel
+                                                anchors.centerIn: parent
+                                                text: qsTr("LO")
+                                                color: theme.accent
+                                                font.pixelSize: 10
+                                                font.bold: true
+                                            }
+                                        }
                                     }
 
                                     Label {
@@ -688,6 +872,108 @@ ApplicationWindow {
                                     text: qsTr("Workgroup: %1").arg(hostRow.workgroup)
                                     color: win.mutedColor
                                     font.pixelSize: 12
+                                }
+
+                                Rectangle {
+                                    visible: hostRow.hasDuplicateIp
+                                    Layout.fillWidth: true
+                                    implicitHeight: dupDetailLabel.implicitHeight + 12
+                                    radius: Math.min(4, theme.radius)
+                                    color: Qt.alpha(win.errorColor, 0.14)
+                                    border.width: 1
+                                    border.color: win.errorColor
+
+                                    Label {
+                                        id: dupDetailLabel
+                                        anchors.fill: parent
+                                        anchors.margins: 6
+                                        wrapMode: Text.Wrap
+                                        color: win.errorColor
+                                        font.pixelSize: 12
+                                        text: qsTr("Duplicate IP conflict (%1): %2 — %3")
+                                            .arg(hostRow.duplicateMethod)
+                                            .arg(hostRow.duplicateSummary)
+                                            .arg(hostRow.duplicateTimestamp)
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: hostRow.hasLoopbacks
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Label {
+                                        text: qsTr("Loopback interfaces:")
+                                        color: win.mutedColor
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                    }
+
+                                    Repeater {
+                                        model: hostRow.loopbacks
+                                        delegate: Label {
+                                            required property var modelData
+                                            Layout.fillWidth: true
+                                            wrapMode: Text.Wrap
+                                            font.family: "monospace"
+                                            font.pixelSize: 12
+                                            color: theme.foreground
+                                            text: modelData.summary + " [" + modelData.source + "]"
+                                        }
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    visible: hostRow.hasHardwareInfo
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Label {
+                                        visible: hostRow.hardwareOs.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        color: win.mutedColor
+                                        font.pixelSize: 12
+                                        text: qsTr("Hardware / OS: %1").arg(hostRow.hardwareOs)
+                                    }
+
+                                    Label {
+                                        visible: hostRow.modelSerial.length > 0 || hostRow.uptime.length > 0 || hostRow.location.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        color: win.mutedColor
+                                        font.pixelSize: 12
+                                        text: {
+                                            var parts = []
+                                            if (hostRow.modelSerial.length > 0)
+                                                parts.push(hostRow.modelSerial)
+                                            if (hostRow.uptime.length > 0)
+                                                parts.push(qsTr("Uptime: %1").arg(hostRow.uptime))
+                                            if (hostRow.location.length > 0)
+                                                parts.push(qsTr("Location: %1").arg(hostRow.location))
+                                            return parts.join("  ·  ")
+                                        }
+                                    }
+
+                                    Label {
+                                        visible: hostRow.interfacesSummary.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: win.mutedColor
+                                        text: qsTr("Interfaces: %1").arg(hostRow.interfacesSummary)
+                                    }
+
+                                    Label {
+                                        visible: hostRow.lldpSummary.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: theme.accent
+                                        text: qsTr("LLDP: %1").arg(hostRow.lldpSummary)
+                                    }
                                 }
 
                                 Flow {
@@ -814,6 +1100,19 @@ ApplicationWindow {
                     }
 
                     Label {
+                        objectName: "duplicateStatusLabel"
+                        visible: backend.duplicateCount > 0
+                        text: {
+                            const lang = translator.language
+                            void lang
+                            return qsTr("%Ln duplicate IPs", "", backend.duplicateCount)
+                        }
+                        color: win.errorColor
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+
+                    Label {
                         text: qsTr("? Shortcuts")
                         color: win.mutedColor
                         font.pixelSize: 12
@@ -851,9 +1150,11 @@ ApplicationWindow {
                     { keys: "S", action: qsTr("Toggle favorite on selected host") },
                     { keys: "F", action: qsTr("Show favorites only") },
                     { keys: "P", action: qsTr("Manage scan profiles and ports") },
+                    { keys: "M", action: qsTr("Configure scan modules and SNMP") },
                     { keys: "W", action: qsTr("Send Wake-on-LAN to selected host") },
                     { keys: "C", action: qsTr("Copy selected IP address") },
                     { keys: "Ctrl+E", action: qsTr("Export results to CSV") },
+                    { keys: "Ctrl+J", action: qsTr("Export full LAN report to JSON") },
                     { keys: "?", action: qsTr("Show or hide shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
@@ -1029,6 +1330,220 @@ ApplicationWindow {
                     text: qsTr("Close")
                     Material.roundedScale: theme.radius
                     onClicked: profilesDialog.close()
+                }
+            }
+        }
+    }
+
+    // Scan modules (Duplicate IP & Loopback Detection) and SNMP credentials dialog.
+    Dialog {
+        id: modulesDialog
+        objectName: "modulesDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        title: qsTr("Scan Modules & SNMP")
+        Material.roundedScale: theme.radius
+        background: Rectangle {
+            color: theme.background
+            border.color: win.borderColor
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            implicitWidth: 480
+            spacing: 6
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                text: qsTr("Duplicate IP Detection")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 480
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 11
+                text: qsTr("Flags multiple MACs claiming the same IPv4. Passive ARP and MAC flapping run automatically; Active ARP sends raw probes (uses CAP_NET_RAW if granted).")
+            }
+
+            CheckBox {
+                objectName: "dupIpCheckBox"
+                text: qsTr("Detect duplicate IPv4 addresses (ARP / flapping / SNMP)")
+                checked: backend.detectDuplicateIps
+                onToggled: backend.detectDuplicateIps = checked
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                CheckBox {
+                    text: qsTr("Active ARP probes")
+                    enabled: backend.detectDuplicateIps
+                    checked: backend.activeArpProbe
+                    onToggled: backend.activeArpProbe = checked
+                }
+
+                CheckBox {
+                    text: qsTr("ICMP broadcast probe")
+                    enabled: backend.detectDuplicateIps
+                    checked: backend.icmpBroadcastProbe
+                    onToggled: backend.icmpBroadcastProbe = checked
+                }
+            }
+
+            Label {
+                text: qsTr("Loopback Detection")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 480
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 11
+                text: qsTr("Discovers internal loopbacks (lo, lo0, Loopback0) via SNMP IF-MIB or locally. Enable SSH fallback to query remote Linux/router hosts over key-based SSH.")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                CheckBox {
+                    objectName: "loopbackCheckBox"
+                    text: qsTr("Detect loopback interfaces (SNMP / local)")
+                    checked: backend.detectLoopbacks
+                    onToggled: backend.detectLoopbacks = checked
+                }
+
+                CheckBox {
+                    text: qsTr("SSH fallback")
+                    enabled: backend.detectLoopbacks
+                    checked: backend.loopbackSshFallback
+                    onToggled: backend.loopbackSshFallback = checked
+                }
+            }
+
+            TextField {
+                visible: backend.detectLoopbacks && backend.loopbackSshFallback
+                Layout.fillWidth: true
+                text: backend.sshUsername
+                placeholderText: qsTr("SSH username (optional)")
+                selectByMouse: true
+                onTextEdited: backend.sshUsername = text
+            }
+
+            Label {
+                visible: backend.detectLoopbacks && backend.loopbackSshFallback
+                Layout.fillWidth: true
+                Layout.maximumWidth: 480
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 11
+                text: qsTr("Leave blank to use your current Linux username. Uses non-interactive key auth (BatchMode=yes).")
+            }
+
+            Label {
+                text: qsTr("SNMP Credentials (Optional)")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            CheckBox {
+                text: qsTr("Collect hardware, OS, interfaces & LLDP inventory (SNMP)")
+                checked: backend.collectSnmpInventory
+                onToggled: backend.collectSnmpInventory = checked
+            }
+
+            ComboBox {
+                id: snmpVersionCombo
+                objectName: "snmpVersionCombo"
+                Layout.fillWidth: true
+                Material.roundedScale: theme.radius
+                model: [qsTr("SNMP disabled"), "SNMPv2c", "SNMPv3"]
+                currentIndex: backend.snmpVersion === "2c" ? 1 : (backend.snmpVersion === "3" ? 2 : 0)
+                onActivated: {
+                    backend.snmpVersion = currentIndex === 1 ? "2c" : (currentIndex === 2 ? "3" : "none")
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 480
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 11
+                text: backend.snmpVersion === "2c"
+                    ? qsTr("Enter the read-only community string configured on your router, switch, or host (commonly \"public\").")
+                    : backend.snmpVersion === "3"
+                        ? qsTr("Enter the device's USM read-only username. Choose SHA/SHA256/MD5 + passphrase for authNoPriv, or leave auth blank for noAuthNoPriv.")
+                        : qsTr("Optional. Add read-only SNMP credentials to walk switch/router ARP tables and query remote loopback interfaces.")
+            }
+
+            TextField {
+                visible: backend.snmpVersion === "2c"
+                Layout.fillWidth: true
+                text: backend.snmpCommunity
+                placeholderText: qsTr("SNMPv2c community string (e.g. public)")
+                selectByMouse: true
+                onTextEdited: backend.snmpCommunity = text
+            }
+
+            TextField {
+                visible: backend.snmpVersion === "3"
+                Layout.fillWidth: true
+                text: backend.snmpUsername
+                placeholderText: qsTr("SNMPv3 username")
+                selectByMouse: true
+                onTextEdited: backend.snmpUsername = text
+            }
+
+            RowLayout {
+                visible: backend.snmpVersion === "3"
+                Layout.fillWidth: true
+                spacing: 8
+
+                ComboBox {
+                    Layout.preferredWidth: 140
+                    Material.roundedScale: theme.radius
+                    model: [qsTr("No auth"), "SHA", "SHA256", "MD5"]
+                    currentIndex: {
+                        const p = backend.snmpAuthProtocol.toUpperCase()
+                        if (p === "SHA" || p === "SHA1") return 1
+                        if (p === "SHA256") return 2
+                        if (p === "MD5") return 3
+                        return 0
+                    }
+                    onActivated: backend.snmpAuthProtocol = currentIndex === 0 ? "" : currentText
+                }
+
+                TextField {
+                    Layout.fillWidth: true
+                    text: backend.snmpAuthPassphrase
+                    echoMode: TextInput.Password
+                    placeholderText: qsTr("SNMPv3 auth passphrase (optional)")
+                    selectByMouse: true
+                    onTextEdited: backend.snmpAuthPassphrase = text
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Close")
+                    Material.roundedScale: theme.radius
+                    onClicked: modulesDialog.close()
                 }
             }
         }

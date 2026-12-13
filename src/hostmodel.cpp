@@ -24,6 +24,119 @@ QString HostRecord::serviceSummary() const {
     return names.join(QStringLiteral(", "));
 }
 
+QString HostRecord::serviceDetailsSummary() const {
+    QStringList parts;
+    parts.reserve(services.size());
+    for (const ServiceInfo &svc : services) {
+        if (!svc.detail.isEmpty()) {
+            parts.append(QStringLiteral("%1:%2 (%3)").arg(svc.name).arg(svc.port).arg(svc.detail));
+        } else if (svc.port > 0) {
+            parts.append(QStringLiteral("%1:%2").arg(svc.name).arg(svc.port));
+        } else {
+            parts.append(svc.name);
+        }
+    }
+    return parts.join(QStringLiteral("; "));
+}
+
+QString HostRecord::duplicateSummary() const {
+    if (!hasDuplicateIp || duplicateMacs.isEmpty()) {
+        return {};
+    }
+    QStringList parts;
+    parts.reserve(duplicateMacs.size());
+    for (const MacVendorEntry &entry : duplicateMacs) {
+        if (!entry.vendor.isEmpty()) {
+            parts.append(QStringLiteral("%1 (%2)").arg(entry.mac, entry.vendor));
+        } else {
+            parts.append(entry.mac);
+        }
+    }
+    return parts.join(QStringLiteral(" vs "));
+}
+
+QString HostRecord::loopbackSummary() const {
+    if (loopbacks.isEmpty()) {
+        return {};
+    }
+    QStringList parts;
+    parts.reserve(loopbacks.size());
+    for (const LoopbackInterface &iface : loopbacks) {
+        QStringList addrs;
+        for (const LoopbackAddress &a : iface.addresses) {
+            if (!a.netmask.isEmpty()) {
+                addrs.append(a.netmask.startsWith(QLatin1Char('/'))
+                                 ? (a.address + a.netmask)
+                                 : QStringLiteral("%1/%2").arg(a.address, a.netmask));
+            } else {
+                addrs.append(a.address);
+            }
+        }
+        const QString addrText = addrs.isEmpty() ? QStringLiteral("no IP") : addrs.join(QStringLiteral(", "));
+        parts.append(QStringLiteral("%1 (%2): %3").arg(iface.name, iface.status, addrText));
+    }
+    return parts.join(QStringLiteral("; "));
+}
+
+QString HostRecord::modelSerialSummary() const {
+    QStringList parts;
+    if (!systemInfo.model.isEmpty()) {
+        parts.append(systemInfo.model);
+    }
+    if (!systemInfo.serialNumber.isEmpty()) {
+        parts.append(QStringLiteral("S/N %1").arg(systemInfo.serialNumber));
+    }
+    return parts.join(QStringLiteral(" · "));
+}
+
+QString HostRecord::interfacesSummary() const {
+    if (interfaces.isEmpty()) {
+        return {};
+    }
+    int upCount = 0;
+    QStringList activeDetails;
+    for (const NetworkInterfaceSummary &iface : interfaces) {
+        if (iface.operStatus == QLatin1String("up")) {
+            ++upCount;
+            if (activeDetails.size() < 6) {
+                QString item = iface.name.isEmpty() ? QStringLiteral("if%1").arg(iface.ifIndex) : iface.name;
+                if (iface.speedMbps > 0) {
+                    item.append(iface.speedMbps >= 1000 && iface.speedMbps % 1000 == 0
+                                    ? QStringLiteral(" %1G").arg(iface.speedMbps / 1000)
+                                    : QStringLiteral(" %1M").arg(iface.speedMbps));
+                }
+                activeDetails.append(item);
+            }
+        }
+    }
+    QString summary = QStringLiteral("%1 total (%2 up)").arg(interfaces.size()).arg(upCount);
+    if (!activeDetails.isEmpty()) {
+        summary.append(QStringLiteral(": ") + activeDetails.join(QStringLiteral(", ")));
+        if (upCount > activeDetails.size()) {
+            summary.append(QStringLiteral("…"));
+        }
+    }
+    return summary;
+}
+
+QString HostRecord::lldpSummary() const {
+    if (lldpNeighbors.isEmpty()) {
+        return {};
+    }
+    QStringList parts;
+    parts.reserve(lldpNeighbors.size());
+    for (const LldpNeighbor &n : lldpNeighbors) {
+        const QString remote = !n.remoteSysName.isEmpty() ? n.remoteSysName : n.remoteChassisId;
+        const QString rPort = !n.remotePortDesc.isEmpty() ? n.remotePortDesc : n.remotePortId;
+        if (!rPort.isEmpty()) {
+            parts.append(QStringLiteral("%1 -> %2 (%3)").arg(n.localPort, remote, rPort));
+        } else {
+            parts.append(QStringLiteral("%1 -> %2").arg(n.localPort, remote));
+        }
+    }
+    return parts.join(QStringLiteral("; "));
+}
+
 HostModel::HostModel(QObject *parent)
     : QAbstractListModel(parent) {}
 
@@ -39,6 +152,75 @@ QVariantList HostModel::servicesToVariantList(const QVector<ServiceInfo> &servic
         map.insert(QStringLiteral("name"), svc.name);
         map.insert(QStringLiteral("port"), svc.port);
         map.insert(QStringLiteral("detail"), svc.detail);
+        list.append(map);
+    }
+    return list;
+}
+
+QVariantList HostModel::duplicateMacsToVariantList(const QVector<MacVendorEntry> &macs) {
+    QVariantList list;
+    list.reserve(macs.size());
+    for (const MacVendorEntry &entry : macs) {
+        QVariantMap map;
+        map.insert(QStringLiteral("mac"), entry.mac);
+        map.insert(QStringLiteral("vendor"), entry.vendor);
+        map.insert(QStringLiteral("source"), entry.source);
+        list.append(map);
+    }
+    return list;
+}
+
+QVariantList HostModel::loopbacksToVariantList(const QVector<LoopbackInterface> &loopbacks) {
+    QVariantList list;
+    list.reserve(loopbacks.size());
+    for (const LoopbackInterface &iface : loopbacks) {
+        QVariantMap map;
+        map.insert(QStringLiteral("ifIndex"), iface.ifIndex);
+        map.insert(QStringLiteral("name"), iface.name);
+        map.insert(QStringLiteral("status"), iface.status);
+        map.insert(QStringLiteral("source"), iface.source);
+
+        QVariantList addrList;
+        QStringList summaryParts;
+        for (const LoopbackAddress &a : iface.addresses) {
+            QVariantMap am;
+            am.insert(QStringLiteral("address"), a.address);
+            am.insert(QStringLiteral("netmask"), a.netmask);
+            addrList.append(am);
+            summaryParts.append(a.netmask.isEmpty()
+                                    ? a.address
+                                    : (a.netmask.startsWith(QLatin1Char('/'))
+                                           ? (a.address + a.netmask)
+                                           : QStringLiteral("%1/%2").arg(a.address, a.netmask)));
+        }
+        map.insert(QStringLiteral("addresses"), addrList);
+        map.insert(QStringLiteral("summary"),
+                   QStringLiteral("%1 (%2): %3")
+                       .arg(iface.name,
+                            iface.status,
+                            summaryParts.isEmpty() ? QStringLiteral("no IP") : summaryParts.join(QStringLiteral(", "))));
+        list.append(map);
+    }
+    return list;
+}
+
+QVariantList HostModel::lldpToVariantList(const QVector<LldpNeighbor> &neighbors) {
+    QVariantList list;
+    list.reserve(neighbors.size());
+    for (const LldpNeighbor &n : neighbors) {
+        QVariantMap map;
+        map.insert(QStringLiteral("localPort"), n.localPort);
+        map.insert(QStringLiteral("remoteSysName"), n.remoteSysName);
+        map.insert(QStringLiteral("remotePortId"), n.remotePortId);
+        map.insert(QStringLiteral("remotePortDesc"), n.remotePortDesc);
+        map.insert(QStringLiteral("remoteChassisId"), n.remoteChassisId);
+        map.insert(QStringLiteral("remoteSysDesc"), n.remoteSysDesc);
+        const QString remote = !n.remoteSysName.isEmpty() ? n.remoteSysName : n.remoteChassisId;
+        const QString rPort = !n.remotePortDesc.isEmpty() ? n.remotePortDesc : n.remotePortId;
+        map.insert(QStringLiteral("summary"),
+                   rPort.isEmpty()
+                       ? QStringLiteral("%1 -> %2").arg(n.localPort, remote)
+                       : QStringLiteral("%1 -> %2 (%3)").arg(n.localPort, remote, rPort));
         list.append(map);
     }
     return list;
@@ -91,6 +273,38 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return host.favorite;
     case NewlyDiscoveredRole:
         return host.newlyDiscovered;
+    case HasDuplicateIpRole:
+        return host.hasDuplicateIp;
+    case DuplicateMacsRole:
+        return duplicateMacsToVariantList(host.duplicateMacs);
+    case DuplicateSummaryRole:
+        return host.duplicateSummary();
+    case DuplicateTimestampRole:
+        return host.duplicateTimestamp;
+    case DuplicateMethodRole:
+        return host.duplicateMethod;
+    case HasLoopbacksRole:
+        return !host.loopbacks.isEmpty();
+    case LoopbacksRole:
+        return loopbacksToVariantList(host.loopbacks);
+    case LoopbackSummaryRole:
+        return host.loopbackSummary();
+    case HasHardwareInfoRole:
+        return !host.systemInfo.isEmpty() || !host.interfaces.isEmpty() || !host.lldpNeighbors.isEmpty();
+    case HardwareOsRole:
+        return host.systemInfo.sysDescr;
+    case ModelSerialRole:
+        return host.modelSerialSummary();
+    case UptimeRole:
+        return host.systemInfo.uptimeFormatted;
+    case LocationRole:
+        return host.systemInfo.sysLocation;
+    case InterfacesSummaryRole:
+        return host.interfacesSummary();
+    case LldpNeighborsRole:
+        return lldpToVariantList(host.lldpNeighbors);
+    case LldpSummaryRole:
+        return host.lldpSummary();
     default:
         return {};
     }
@@ -118,6 +332,22 @@ QHash<int, QByteArray> HostModel::roleNames() const {
         {OnlineRole, "online"},
         {FavoriteRole, "favorite"},
         {NewlyDiscoveredRole, "newlyDiscovered"},
+        {HasDuplicateIpRole, "hasDuplicateIp"},
+        {DuplicateMacsRole, "duplicateMacs"},
+        {DuplicateSummaryRole, "duplicateSummary"},
+        {DuplicateTimestampRole, "duplicateTimestamp"},
+        {DuplicateMethodRole, "duplicateMethod"},
+        {HasLoopbacksRole, "hasLoopbacks"},
+        {LoopbacksRole, "loopbacks"},
+        {LoopbackSummaryRole, "loopbackSummary"},
+        {HasHardwareInfoRole, "hasHardwareInfo"},
+        {HardwareOsRole, "hardwareOs"},
+        {ModelSerialRole, "modelSerial"},
+        {UptimeRole, "uptime"},
+        {LocationRole, "location"},
+        {InterfacesSummaryRole, "interfacesSummary"},
+        {LldpNeighborsRole, "lldpNeighbors"},
+        {LldpSummaryRole, "lldpSummary"},
     };
 }
 
@@ -165,6 +395,24 @@ void HostModel::upsertHost(const HostRecord &record) {
         }
         if (!record.services.isEmpty()) {
             existing.services = record.services;
+        }
+        if (record.hasDuplicateIp) {
+            existing.hasDuplicateIp = true;
+            existing.duplicateMacs = record.duplicateMacs;
+            existing.duplicateTimestamp = record.duplicateTimestamp;
+            existing.duplicateMethod = record.duplicateMethod;
+        }
+        if (!record.loopbacks.isEmpty()) {
+            existing.loopbacks = record.loopbacks;
+        }
+        if (!record.systemInfo.isEmpty()) {
+            existing.systemInfo = record.systemInfo;
+        }
+        if (!record.interfaces.isEmpty()) {
+            existing.interfaces = record.interfaces;
+        }
+        if (!record.lldpNeighbors.isEmpty()) {
+            existing.lldpNeighbors = record.lldpNeighbors;
         }
         const QModelIndex idx = index(row);
         emit dataChanged(idx, idx);
@@ -279,10 +527,24 @@ bool HostFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceP
         && src->data(idx, HostModel::NewlyDiscoveredRole).toBool()) {
         return true;
     }
+    if ((needle.compare(QStringLiteral("duplicate"), Qt::CaseInsensitive) == 0
+         || needle.compare(QStringLiteral("dup"), Qt::CaseInsensitive) == 0
+         || needle.compare(QStringLiteral("conflict"), Qt::CaseInsensitive) == 0)
+        && src->data(idx, HostModel::HasDuplicateIpRole).toBool()) {
+        return true;
+    }
+    if ((needle.compare(QStringLiteral("loopback"), Qt::CaseInsensitive) == 0
+         || needle.compare(QStringLiteral("lo"), Qt::CaseInsensitive) == 0)
+        && src->data(idx, HostModel::HasLoopbacksRole).toBool()) {
+        return true;
+    }
 
     return matches(HostModel::IpRole) || matches(HostModel::HostnameRole)
         || matches(HostModel::MacRole) || matches(HostModel::VendorRole)
-        || matches(HostModel::WorkgroupRole) || matches(HostModel::ServiceSummaryRole);
+        || matches(HostModel::WorkgroupRole) || matches(HostModel::ServiceSummaryRole)
+        || matches(HostModel::DuplicateSummaryRole) || matches(HostModel::LoopbackSummaryRole)
+        || matches(HostModel::HardwareOsRole) || matches(HostModel::ModelSerialRole)
+        || matches(HostModel::LocationRole) || matches(HostModel::LldpSummaryRole);
 }
 
 QVariantMap HostFilterModel::get(int proxyRow) const {
