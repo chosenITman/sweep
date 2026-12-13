@@ -1,8 +1,10 @@
-# Omalanscan
+# Omalanscan `v1.0.0`
 
-**A fast, 100% native Linux LAN scanner, network diagnostics suite, and headless CLI audit tool for [Omarchy](https://omarchy.org).**
+**A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool for [Omarchy](https://omarchy.org).**
 
-Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Omalanscan follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, SIP ALG testing, and progressive 4-level CSV/JSON reporting.
+Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Omalanscan follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
+
+> **Version 1.0.0** — First full production release. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ![Omalanscan scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
 
@@ -116,7 +118,7 @@ Every CLI subcommand runs purely on `QCoreApplication` with zero X11/Wayland req
 | `omalanscan subnets [--json]` | List active non-loopback IPv4 subnets |
 | `omalanscan wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
 | `omalanscan --help` / `-h` / `help` | Show CLI usage and options |
-| `omalanscan --version` / `-v` | Print version (`omalanscan 0.2.0`) |
+| `omalanscan --version` / `-v` | Print version (`omalanscan 1.0.0`) |
 
 ### `scan` Options
 
@@ -258,16 +260,16 @@ xargs rm -f < build/install_manifest.txt
 
 ### 2. Offline USB Transfer (Other Omarchy Machines)
 
-To install on another Omarchy PC without Git or network access, use an offline USB bundle (`omalanscan-0.2.0-omarchy-usb.tar.gz`):
+To install on another Omarchy PC without Git or network access, use an offline USB bundle (`omalanscan-1.0.0-omarchy-usb.tar.gz`):
 
 ```bash
-tar -xzf omalanscan-0.2.0-omarchy-usb.tar.gz
-./omalanscan-0.2.0-omarchy-usb/install-on-omarchy.sh
+tar -xzf omalanscan-1.0.0-omarchy-usb.tar.gz
+./omalanscan-1.0.0-omarchy-usb/install-on-omarchy.sh
 ```
 
 - **Fast path (~1s):** Installs the prebuilt Release binary directly into `~/.local`.
 - **Automatic offline fallback (~15s):** If the target machine runs a different Qt 6 ABI, `install-on-omarchy.sh` automatically compiles from the bundled source tarball and installs into `~/.local`.
-- **Uninstall:** Run `./omalanscan-0.2.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
+- **Uninstall:** Run `./omalanscan-1.0.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
 
 ### 3. System Package (Future)
 
@@ -289,7 +291,8 @@ All user state is written atomically via `QSaveFile` under `~/.local/share/omala
 
 ## Documentation
 
-- **[docs/modules-and-exports.md](docs/modules-and-exports.md)** — Detailed user & technical guide to Duplicate IP Detection, Loopback Detection, SNMPv2c/v3 configuration & OID reference, Hardware/LLDP Inventory, SIP ALG testing, and the 4-level CSV / Schema v2 JSON export formats.
+- **[CHANGELOG.md](CHANGELOG.md)** — Release history and full v1.0.0 summary.
+- **[docs/modules-and-exports.md](docs/modules-and-exports.md)** — Detailed user & technical guide to Duplicate IP Detection, Loopback Detection, Wave 1 & Wave 2 Audit modules, SNMPv2c/v3 configuration & OID reference, Hardware/LLDP Inventory, SIP ALG testing, 4-level CSV / Schema v2 JSON export formats, and PDF/CUPS printing.
 - **[docs/architecture.md](docs/architecture.md)** — Complete C++17 / Qt 6 architecture, multi-phase native discovery pipeline, module inventory, invariants, testing strategy, and roadmap.
 - **[server/sip-reflector/README.md](server/sip-reflector/README.md)** — Setup guide for the zero-dependency UDP 5060 SIP ALG echo reflector daemon.
 - **[AGENTS.md](AGENTS.md)** — Contributor and AI-agent coding conventions and offscreen verification loop.

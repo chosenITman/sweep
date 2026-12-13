@@ -1,4 +1,4 @@
-# Omalanscan Architecture & Design Specification
+# Omalanscan Architecture & Design Specification (`v1.0.0`)
 
 ## Goal
 
@@ -112,7 +112,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
   - `~/.local/share/applications/omalanscan.desktop`
   - `~/.local/share/icons/hicolor/scalable/apps/omalanscan.svg`
   - `~/.local/share/licenses/omalanscan/LICENSE`
-- **Offline USB transport bundle (outside the Git repo):** Packs `bin/omalanscan`, `share/`, `LICENSE`, `README.md`, `source/omalanscan-0.2.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
+- **Offline USB transport bundle (outside the Git repo):** Packs `bin/omalanscan`, `share/`, `LICENSE`, `README.md`, `source/omalanscan-1.0.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
 - **User state directory (`~/.local/share/omalanscan/`):** `favorites.json`, `known-hosts.json`, and `profiles.json` (all written atomically via `src/jsonstore.h`).
 - **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
 
@@ -163,25 +163,17 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 
 ---
 
-## Milestones
+## Release History & Roadmap
 
-### v1 — Lean Daily-Driver Scanner (Complete)
-- [x] Core native primitives (`range`, `arp`, `oui`, `netbios`, `wol`) + offline unit tests
-- [x] Parallel native scanner (`scanner`), `HostModel`, `Backend`, host actions, CSV export + tests
-- [x] Native Omarchy UI (`Main.qml`, `en.json`/`da.json`), portal save dialog, QML & visual look tests
-- [x] Desktop entry & radar icon, synthetic demo mode, local launcher install (`~/.local`)
+### v1.0.0 — Full Production Release (Current)
+- [x] **Core Native Scanner:** Parallel ICMP + non-blocking TCP reachability, `/proc/net/arp`, IEEE OUI lookup, Reverse DNS, NetBIOS (`NBSTAT`), RFC 6762 mDNS/DNS-SD, TCP service probing & HTTP banner grab, Wake-on-LAN
+- [x] **Workflow & Headless CLI:** Persistent IPv4-keyed Favorites (`favorites.json`), Scan History & `NEW` badge (`known-hosts.json`), Custom Ports & Scan Profiles (`profiles.json`), zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`)
+- [x] **Network Diagnostics & SNMP:** SIP ALG Detector + standalone reflector daemon, native ASN.1 BER SNMPv2c/v3 client, Duplicate IP Detection (passive ARP, MAC flapping, `AF_PACKET` active ARP, ICMP broadcast, SNMP ARP walks), Loopback Discovery (SNMP `IF-MIB`/`IP-ADDR-MIB`, local, SSH fallback), Hardware/OS/Interface/LLDP Inventory
+- [x] **Wave 1 & Wave 2 Network Audit:** TLS certificate audit, SSH/FTP/SMB2 banners & signing, UDP DNS/NTP, Netlink IPv6 neighbors, baseline drift, prioritized risk `findings[]`, SHA-256 report provenance, gateway/DNS health, RFC 2131 rogue DHCP detection, SNMP switch CAM port-to-MAC, VLANs, IPv4 routing tables, and Cisco CDP
+- [x] **Reporting, PDF & Direct Printing:** 4-Level Progressive Export Engine (6/11/15/25-col CSV & Schema v2 JSON), print-ready landscape PDF export (`QPdfWriter` + atomic `QSaveFile`), and direct CUPS printing (`QPrinter` / `Print Audit Report…` dialog + CLI `--pdf` / `--print`)
+- [x] **Omarchy Polish:** Live `Theme`, Hyprland rounding, `Translator` (`en.json`, `da.json`), RTL mirroring, `xdg-desktop-portal` file picker, 33/33 offscreen tests passing with zero warnings
 
-### v2 — Power Features & Network Diagnostics (Complete)
-- [x] **v2.1:** Persistent Favorites (`favorites.json`, IPv4-keyed, offline status & Wake-on-LAN, `S`/`F`)
-- [x] **v2.2:** Native RFC 6762 mDNS / Bonjour discovery (`src/mdns.{h,cpp}`, `.local` & DNS-SD)
-- [x] **v2.3:** Scan history & `NEW` device indicator (`src/history.{h,cpp}`, `known-hosts.json`)
-- [x] **v2.4:** Custom TCP port lists & saved scan profiles (`src/profiles.{h,cpp}`, `profiles.json`, `P`)
-- [x] **v2.5:** Zero-display Headless CLI (`src/cli.{h,cpp}`, `scan`, `subnets`, `wol`)
-- [x] **v2.6:** SIP ALG Detector (`src/sipalg.{h,cpp}`) & standalone reflector daemon (`server/sip-reflector/`)
-- [x] **v2.7:** Native SNMPv2c/v3 client (`src/snmp.{h,cpp}`), Duplicate IP Detection (`src/dupdetect.{h,cpp}`), Loopback Discovery (`src/loopback.{h,cpp}`), Hardware/Interface/LLDP Inventory (`src/inventory.{h,cpp}`), `Modules` dialog (`M`) with inline help captions, and 4-Level Progressive Export Engine (`src/report.{h,cpp}`, `Export ▾` & `--level`)
-- [x] **v2.8:** Wave 1 & Wave 2 Full Network Audit (`src/audit.{h,cpp}` — TLS cert audit, SSH/FTP/SMB2 banners & signing, UDP DNS/NTP, Netlink IPv6, baseline drift, executive risk `findings[]`, SHA-256 provenance, rogue DHCP probe, gateway/DNS health, SNMP switch CAM/VLAN/route/CDP), plus native PDF export & direct CUPS printing (`src/printer.{h,cpp}`, `Export ▾` → PDF/Print, `Ctrl+P`, `--pdf`, `--print`)
-
-### v3 — Future Ideas (Not Scheduled)
+### Post-1.0 Future Ideas (Not Scheduled)
 - Cross-distro packaging (AppImage / Flatpak / `.deb` for Ubuntu, Linux Mint, Fedora)
 - Optional Tailscale peer discovery via local `tailscaled` status API
 - Upstream publication to GitHub and `omacom/omarchy-pkgs`

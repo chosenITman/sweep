@@ -1255,7 +1255,7 @@ private slots:
 
         QByteArray out, err;
         QCOMPARE(runHeadless({"--version"}, &out, &err), 0);
-        QVERIFY(out.contains("omalanscan 0.2.0"));
+        QVERIFY(out.contains("omalanscan 1.0.0"));
 
         QCOMPARE(runHeadless({"--help"}, &out, &err), 0);
         QVERIFY(out.contains("omalanscan scan"));

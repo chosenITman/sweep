@@ -660,7 +660,7 @@ void Backend::exportJson(const QString &level) {
 omalanscan::ReportContext Backend::buildReportContext() const {
     omalanscan::ReportContext ctx;
     const QString ver = QCoreApplication::applicationVersion();
-    ctx.appVersion = ver.isEmpty() ? QStringLiteral("0.2.0") : ver;
+    ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.0.0") : ver;
     ctx.range = m_targetRange;
     ctx.totalTargets = m_totalCount;
     ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();

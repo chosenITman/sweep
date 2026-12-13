@@ -143,7 +143,7 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omala
 {
   "schemaVersion": 2,
   "exportLevel": "full",
-  "appVersion": "0.2.0",
+  "appVersion": "1.0.0",
   "generatedAt": "2026-01-15T12:00:00Z",
   "range": "192.0.2.0/24",
   "totalTargets": 254,

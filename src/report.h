@@ -25,7 +25,7 @@ ExportLevel parseExportLevel(const QString &name, bool *ok = nullptr);
 
 // Scan-level metadata bundled into unified JSON, CSV, PDF, and Print audit reports.
 struct ReportContext {
-    QString appVersion = QStringLiteral("0.2.0");
+    QString appVersion = QStringLiteral("1.0.0");
     QString generatedAt; // ISO-8601 UTC (auto-populated if empty)
     QString range;
     int totalTargets = 0;

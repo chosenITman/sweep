@@ -18,7 +18,7 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
-    const QString version = QStringLiteral("0.2.0");
+    const QString version = QStringLiteral("1.0.0");
 
     // Headless CLI commands run on QCoreApplication without needing a display server.
     // When --pdf or --print is requested on CLI, use an offscreen QGuiApplication so
