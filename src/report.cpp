@@ -1,7 +1,9 @@
 #include "report.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QStringList>
 
 namespace omalanscan {
@@ -122,6 +124,47 @@ QJsonObject hostToReportJson(const HostRecord &host, ExportLevel level) {
         obj.insert(QStringLiteral("lldpNeighbors"), lldpArr);
     }
 
+    if (!host.tlsCerts.isEmpty()) {
+        QJsonArray tlsArr;
+        for (const TlsCertInfo &c : host.tlsCerts) {
+            QJsonObject co;
+            co.insert(QStringLiteral("port"), c.port);
+            co.insert(QStringLiteral("subjectCn"), c.subjectCn);
+            QJsonArray sans;
+            for (const QString &s : c.sans) sans.append(s);
+            co.insert(QStringLiteral("sans"), sans);
+            co.insert(QStringLiteral("issuer"), c.issuer);
+            co.insert(QStringLiteral("notBefore"), c.notBefore);
+            co.insert(QStringLiteral("notAfter"), c.notAfter);
+            co.insert(QStringLiteral("daysUntilExpiry"), c.daysUntilExpiry);
+            co.insert(QStringLiteral("expired"), c.expired);
+            co.insert(QStringLiteral("expiringSoon"), c.expiringSoon);
+            co.insert(QStringLiteral("selfSigned"), c.selfSigned);
+            co.insert(QStringLiteral("tlsProtocol"), c.tlsProtocol);
+            co.insert(QStringLiteral("legacyTls"), c.legacyTls);
+            tlsArr.append(co);
+        }
+        obj.insert(QStringLiteral("tlsCertificates"), tlsArr);
+    }
+
+    if (!host.smbInfo.dialect.isEmpty()) {
+        QJsonObject smb;
+        smb.insert(QStringLiteral("dialect"), host.smbInfo.dialect);
+        smb.insert(QStringLiteral("signingEnabled"), host.smbInfo.signingEnabled);
+        smb.insert(QStringLiteral("signingRequired"), host.smbInfo.signingRequired);
+        obj.insert(QStringLiteral("smb"), smb);
+    }
+
+    if (!host.ipv6Addresses.isEmpty()) {
+        QJsonArray v6Arr;
+        for (const QString &a : host.ipv6Addresses) v6Arr.append(a);
+        obj.insert(QStringLiteral("ipv6Addresses"), v6Arr);
+    }
+
+    if (!host.switchPortSummary.isEmpty()) {
+        obj.insert(QStringLiteral("switchPort"), host.switchPortSummary);
+    }
+
     return obj;
 }
 
@@ -159,6 +202,24 @@ QJsonObject lanContextToJson(const LanContextInfo &ctx) {
     }
     obj.insert(QStringLiteral("localInterfaces"), ifaceArr);
     return obj;
+}
+
+QJsonArray driftListToJson(const QVector<DriftChange> &list) {
+    QJsonArray arr;
+    for (const DriftChange &d : list) {
+        QJsonObject o;
+        o.insert(QStringLiteral("ip"), d.ip);
+        o.insert(QStringLiteral("hostname"), d.hostname);
+        o.insert(QStringLiteral("changeType"), d.changeType);
+        o.insert(QStringLiteral("previousValue"), d.previousValue);
+        o.insert(QStringLiteral("currentValue"), d.currentValue);
+        arr.append(o);
+    }
+    return arr;
+}
+
+QString htmlEsc(const QString &text) {
+    return text.toHtmlEscaped();
 }
 
 } // namespace
@@ -211,7 +272,8 @@ QByteArray buildComprehensiveCsv(const QVector<HostRecord> &hosts, ExportLevel l
     case ExportLevel::Full:
         out = "IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,"
               "Services,ServiceDetails,DuplicateIP,DuplicateMethod,DuplicateTimestamp,"
-              "Loopbacks,HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location\n";
+              "Loopbacks,HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location,"
+              "TlsCertificates,SmbAudit,Ipv6Addresses,SwitchPort\n";
         break;
     }
 
@@ -259,6 +321,10 @@ QByteArray buildComprehensiveCsv(const QVector<HostRecord> &hosts, ExportLevel l
                     escapeCsvField(host.interfacesSummary()),
                     escapeCsvField(host.lldpSummary()),
                     escapeCsvField(host.systemInfo.sysLocation),
+                    escapeCsvField(host.tlsSummary()),
+                    escapeCsvField(host.smbSummary()),
+                    escapeCsvField(host.ipv6Summary()),
+                    escapeCsvField(host.switchPortSummary),
                 });
             }
         }
@@ -366,6 +432,10 @@ QJsonObject buildUnifiedReportJson(const ReportContext &context,
         levelName = QStringLiteral("diagnostics");
     }
 
+    const QVector<AuditFinding> findings = context.findings.isEmpty()
+        ? evaluateAuditFindings(hosts, context.drift, context.wave2, context.sipAlgStatus)
+        : context.findings;
+
     QJsonObject root;
     root.insert(QStringLiteral("schemaVersion"), 2);
     root.insert(QStringLiteral("exportLevel"), levelName);
@@ -389,11 +459,134 @@ QJsonObject buildUnifiedReportJson(const ReportContext &context,
     }
     if (level == ExportLevel::Full) {
         root.insert(QStringLiteral("snmpInventoryHostCount"), inventoryHostCount);
+        root.insert(QStringLiteral("findingCount"), findings.size());
+
+        QJsonObject prov;
+        prov.insert(QStringLiteral("scanStartedAt"), context.provenance.scanStartedAt);
+        prov.insert(QStringLiteral("scanCompletedAt"), context.provenance.scanCompletedAt);
+        prov.insert(QStringLiteral("scanDurationMs"), context.provenance.scanDurationMs);
+        prov.insert(QStringLiteral("wave1Audit"), context.provenance.wave1Enabled);
+        prov.insert(QStringLiteral("wave2Audit"), context.provenance.wave2Enabled);
+        prov.insert(QStringLiteral("duplicateIpEnabled"), context.provenance.duplicateIpEnabled);
+        prov.insert(QStringLiteral("loopbackEnabled"), context.provenance.loopbackEnabled);
+        prov.insert(QStringLiteral("snmpEnabled"), context.provenance.snmpEnabled);
+        prov.insert(QStringLiteral("snmpVersion"), context.provenance.snmpVersionLabel);
+        prov.insert(QStringLiteral("portsSpec"), context.provenance.portsSpec);
+        root.insert(QStringLiteral("provenance"), prov);
+
         QJsonObject sipObj;
         sipObj.insert(QStringLiteral("reflectorHost"), context.sipReflectorHost);
         sipObj.insert(QStringLiteral("status"), context.sipAlgStatus);
         root.insert(QStringLiteral("sipAlg"), sipObj);
         root.insert(QStringLiteral("lanContext"), lanContextToJson(context.lanContext));
+
+        QJsonArray findingsArr;
+        for (const AuditFinding &f : findings) {
+            QJsonObject fo;
+            fo.insert(QStringLiteral("severity"), f.severity);
+            fo.insert(QStringLiteral("category"), f.category);
+            fo.insert(QStringLiteral("hostIp"), f.hostIp);
+            fo.insert(QStringLiteral("title"), f.title);
+            fo.insert(QStringLiteral("detail"), f.detail);
+            findingsArr.append(fo);
+        }
+        root.insert(QStringLiteral("findings"), findingsArr);
+
+        QJsonObject driftObj;
+        driftObj.insert(QStringLiteral("addedHosts"), driftListToJson(context.drift.addedHosts));
+        driftObj.insert(QStringLiteral("missingHosts"), driftListToJson(context.drift.missingHosts));
+        driftObj.insert(QStringLiteral("changedHosts"), driftListToJson(context.drift.changedHosts));
+        root.insert(QStringLiteral("drift"), driftObj);
+
+        QJsonArray v6Arr;
+        for (const Ipv6Neighbor &n : context.ipv6Neighbors) {
+            QJsonObject o;
+            o.insert(QStringLiteral("ipv6"), n.ipv6);
+            o.insert(QStringLiteral("mac"), n.mac);
+            o.insert(QStringLiteral("interface"), n.interfaceName);
+            v6Arr.append(o);
+        }
+        root.insert(QStringLiteral("ipv6Neighbors"), v6Arr);
+
+        // Wave 2 infrastructure health & SNMP switch/router tables
+        QJsonObject healthObj;
+        healthObj.insert(QStringLiteral("gatewayIp"), context.wave2.health.gatewayIp);
+        healthObj.insert(QStringLiteral("gatewayReachable"), context.wave2.health.gatewayReachable);
+        healthObj.insert(QStringLiteral("gatewayLatencyMs"), context.wave2.health.gatewayLatencyMs);
+        healthObj.insert(QStringLiteral("dhcpProbeAvailable"), context.wave2.health.dhcpProbeAvailable);
+        QJsonArray dnsHealthArr;
+        for (const auto &d : context.wave2.health.dnsResolvers) {
+            QJsonObject o;
+            o.insert(QStringLiteral("serverIp"), d.serverIp);
+            o.insert(QStringLiteral("reachable"), d.reachable);
+            o.insert(QStringLiteral("latencyMs"), d.latencyMs);
+            dnsHealthArr.append(o);
+        }
+        healthObj.insert(QStringLiteral("dnsResolvers"), dnsHealthArr);
+        QJsonArray dhcpArr;
+        for (const auto &d : context.wave2.health.dhcpServers) {
+            QJsonObject o;
+            o.insert(QStringLiteral("serverIp"), d.serverIp);
+            o.insert(QStringLiteral("offeredIp"), d.offeredIp);
+            o.insert(QStringLiteral("subnetMask"), d.subnetMask);
+            o.insert(QStringLiteral("router"), d.router);
+            QJsonArray nsArr;
+            for (const QString &ns : d.dnsServers) nsArr.append(ns);
+            o.insert(QStringLiteral("dnsServers"), nsArr);
+            o.insert(QStringLiteral("leaseTimeSec"), static_cast<qint64>(d.leaseTimeSec));
+            dhcpArr.append(o);
+        }
+        healthObj.insert(QStringLiteral("dhcpServers"), dhcpArr);
+        root.insert(QStringLiteral("infrastructureHealth"), healthObj);
+
+        QJsonArray camArr;
+        for (const auto &c : context.wave2.switchCam) {
+            QJsonObject o;
+            o.insert(QStringLiteral("switchIp"), c.switchIp);
+            o.insert(QStringLiteral("switchName"), c.switchName);
+            o.insert(QStringLiteral("mac"), c.mac);
+            o.insert(QStringLiteral("portName"), c.portName);
+            o.insert(QStringLiteral("vlanId"), c.vlanId);
+            camArr.append(o);
+        }
+        root.insert(QStringLiteral("switchCam"), camArr);
+
+        QJsonArray vlanArr;
+        for (const auto &v : context.wave2.vlans) {
+            QJsonObject o;
+            o.insert(QStringLiteral("switchIp"), v.switchIp);
+            o.insert(QStringLiteral("switchName"), v.switchName);
+            o.insert(QStringLiteral("vlanId"), v.vlanId);
+            o.insert(QStringLiteral("name"), v.name);
+            vlanArr.append(o);
+        }
+        root.insert(QStringLiteral("vlans"), vlanArr);
+
+        QJsonArray routeArr;
+        for (const auto &r : context.wave2.routes) {
+            QJsonObject o;
+            o.insert(QStringLiteral("routerIp"), r.routerIp);
+            o.insert(QStringLiteral("routerName"), r.routerName);
+            o.insert(QStringLiteral("destination"), r.destination);
+            o.insert(QStringLiteral("netmask"), r.netmask);
+            o.insert(QStringLiteral("nextHop"), r.nextHop);
+            o.insert(QStringLiteral("metric"), r.metric);
+            routeArr.append(o);
+        }
+        root.insert(QStringLiteral("routes"), routeArr);
+
+        QJsonArray cdpArr;
+        for (const auto &n : context.wave2.cdpNeighbors) {
+            QJsonObject o;
+            o.insert(QStringLiteral("hostIp"), n.hostIp);
+            o.insert(QStringLiteral("hostname"), n.hostname);
+            o.insert(QStringLiteral("localPort"), n.localPort);
+            o.insert(QStringLiteral("remoteDeviceId"), n.remoteDeviceId);
+            o.insert(QStringLiteral("remotePortId"), n.remotePortId);
+            o.insert(QStringLiteral("remotePlatform"), n.remotePlatform);
+            cdpArr.append(o);
+        }
+        root.insert(QStringLiteral("cdpNeighbors"), cdpArr);
     }
 
     root.insert(QStringLiteral("hosts"), hostsArr);
@@ -403,8 +596,217 @@ QJsonObject buildUnifiedReportJson(const ReportContext &context,
     }
     if (level == ExportLevel::Full) {
         root.insert(QStringLiteral("lldpTopology"), lldpTopologyArr);
+        const QByteArray canonical = QJsonDocument(root).toJson(QJsonDocument::Compact);
+        root.insert(QStringLiteral("reportSha256"),
+                    QString::fromLatin1(QCryptographicHash::hash(canonical, QCryptographicHash::Sha256).toHex()));
     }
     return root;
+}
+
+QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRecord> &hosts) {
+    const QString generated = context.generatedAt.isEmpty()
+        ? QDateTime::currentDateTimeUtc().toString(Qt::ISODate)
+        : context.generatedAt;
+
+    const QVector<AuditFinding> findings = context.findings.isEmpty()
+        ? evaluateAuditFindings(hosts, context.drift, context.wave2, context.sipAlgStatus)
+        : context.findings;
+
+    int aliveCount = 0;
+    int dupCount = 0;
+    int loCount = 0;
+    int critCount = 0;
+    int warnCount = 0;
+    int infoCount = 0;
+    for (const HostRecord &h : hosts) {
+        if (h.online) ++aliveCount;
+        if (h.hasDuplicateIp) ++dupCount;
+        if (!h.loopbacks.isEmpty()) ++loCount;
+    }
+    for (const AuditFinding &f : findings) {
+        if (f.severity == QLatin1String("critical")) ++critCount;
+        else if (f.severity == QLatin1String("warning")) ++warnCount;
+        else ++infoCount;
+    }
+
+    const QJsonObject fullJson = buildUnifiedReportJson(context, hosts, ExportLevel::Full);
+    const QString sha256 = fullJson.value(QStringLiteral("reportSha256")).toString();
+
+    QString html;
+    html.reserve(16384);
+    html += QStringLiteral(
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<style>"
+        "body { font-family: sans-serif; color: #1a1f2b; font-size: 9pt; margin: 0; }"
+        "h1 { font-size: 16pt; margin: 0 0 4px 0; color: #0f172a; }"
+        "h2 { font-size: 11pt; margin: 14px 0 6px 0; color: #0f172a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 2px; }"
+        ".meta { color: #475569; font-size: 8.5pt; margin-bottom: 10px; }"
+        "table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }"
+        "th { background: #f1f5f9; color: #0f172a; text-align: left; font-weight: bold; border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 8pt; }"
+        "td { border: 1px solid #e2e8f0; padding: 4px 6px; vertical-align: top; font-size: 8pt; }"
+        ".kpi td { background: #f8fafc; text-align: center; padding: 6px; }"
+        ".kpi-num { font-size: 13pt; font-weight: bold; color: #0f172a; }"
+        ".kpi-lbl { font-size: 7.5pt; color: #64748b; }"
+        ".sev-critical { color: #b91c1c; font-weight: bold; }"
+        ".sev-warning { color: #b45309; font-weight: bold; }"
+        ".sev-info { color: #1d4ed8; font-weight: bold; }"
+        ".mono { font-family: monospace; font-size: 7.8pt; }"
+        ".footer { margin-top: 12px; font-size: 7.5pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 4px; }"
+        "</style></head><body>");
+
+    html += QStringLiteral("<h1>Omalanscan Network Audit Report</h1>");
+    html += QStringLiteral("<div class='meta'>Range: <b>%1</b> &nbsp;|&nbsp; Generated: <b>%2</b> &nbsp;|&nbsp; "
+                           "Scanner: %3 (%4) &nbsp;|&nbsp; Audit Waves: %5</div>")
+                .arg(htmlEsc(context.range.isEmpty() ? QStringLiteral("N/A") : context.range),
+                     htmlEsc(generated),
+                     htmlEsc(context.lanContext.scannerHostname),
+                     htmlEsc(context.lanContext.scannerOs),
+                     htmlEsc(QStringLiteral("Wave 1: %1, Wave 2: %2")
+                                 .arg(context.provenance.wave1Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"),
+                                      context.provenance.wave2Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"))));
+
+    // Executive KPI summary table
+    html += QStringLiteral(
+        "<table class='kpi'><tr>"
+        "<td><div class='kpi-num'>%1 / %2</div><div class='kpi-lbl'>Hosts Online</div></td>"
+        "<td><div class='kpi-num' style='color:#b91c1c;'>%3</div><div class='kpi-lbl'>Critical Findings</div></td>"
+        "<td><div class='kpi-num' style='color:#b45309;'>%4</div><div class='kpi-lbl'>Warnings</div></td>"
+        "<td><div class='kpi-num'>%5</div><div class='kpi-lbl'>Info Findings</div></td>"
+        "<td><div class='kpi-num'>%6</div><div class='kpi-lbl'>Duplicate IPs</div></td>"
+        "<td><div class='kpi-num'>%7</div><div class='kpi-lbl'>Loopback Hosts</div></td>"
+        "</tr></table>")
+                .arg(aliveCount).arg(hosts.size())
+                .arg(critCount).arg(warnCount).arg(infoCount)
+                .arg(dupCount).arg(loCount);
+
+    // LAN Context & Infrastructure Health
+    html += QStringLiteral("<h2>1. LAN Context &amp; Infrastructure Health</h2><table>");
+    html += QStringLiteral("<tr><th>Default Gateway</th><th>DNS Resolvers</th><th>SIP ALG</th><th>DHCP Servers</th><th>ARP / IPv6 Cache</th></tr>");
+    QString gwCell = context.lanContext.defaultGateway.isEmpty() ? QStringLiteral("—") : htmlEsc(context.lanContext.defaultGateway);
+    if (!context.wave2.health.gatewayIp.isEmpty()) {
+        gwCell += context.wave2.health.gatewayReachable
+            ? QStringLiteral(" (OK, %1 ms)").arg(context.wave2.health.gatewayLatencyMs)
+            : QStringLiteral(" (UNREACHABLE)");
+    }
+    QStringList dnsParts;
+    if (!context.wave2.health.dnsResolvers.isEmpty()) {
+        for (const auto &d : context.wave2.health.dnsResolvers) {
+            dnsParts.append(d.reachable
+                                ? QStringLiteral("%1 (%2 ms)").arg(htmlEsc(d.serverIp)).arg(d.latencyMs)
+                                : QStringLiteral("%1 (UNREACHABLE)").arg(htmlEsc(d.serverIp)));
+        }
+    } else {
+        for (const QString &ns : context.lanContext.dnsServers) dnsParts.append(htmlEsc(ns));
+    }
+    QStringList dhcpParts;
+    for (const auto &d : context.wave2.health.dhcpServers) {
+        dhcpParts.append(QStringLiteral("%1 (GW %2)").arg(htmlEsc(d.serverIp), htmlEsc(d.router)));
+    }
+    html += QStringLiteral("<tr><td class='mono'>%1</td><td class='mono'>%2</td><td>%3</td><td class='mono'>%4</td><td>%5 ARP / %6 IPv6</td></tr></table>")
+                .arg(gwCell,
+                     dnsParts.isEmpty() ? QStringLiteral("—") : dnsParts.join(QStringLiteral(", ")),
+                     context.sipAlgStatus.isEmpty() ? QStringLiteral("Not tested") : htmlEsc(context.sipAlgStatus.toUpper()),
+                     dhcpParts.isEmpty() ? (context.wave2.health.dhcpProbeAvailable ? QStringLiteral("None replied") : QStringLiteral("Not probed"))
+                                         : dhcpParts.join(QStringLiteral("; ")))
+                .arg(context.lanContext.arpCacheCount)
+                .arg(context.ipv6Neighbors.size());
+
+    // Executive Audit Findings
+    html += QStringLiteral("<h2>2. Audit Findings &amp; Risks (%1)</h2>").arg(findings.size());
+    if (findings.isEmpty()) {
+        html += QStringLiteral("<p>No security, conflict, or drift findings detected.</p>");
+    } else {
+        html += QStringLiteral("<table><tr><th>Severity</th><th>Category</th><th>Host</th><th>Finding</th><th>Details</th></tr>");
+        for (const AuditFinding &f : findings) {
+            const QString cls = f.severity == QLatin1String("critical")
+                ? QStringLiteral("sev-critical")
+                : (f.severity == QLatin1String("warning") ? QStringLiteral("sev-warning") : QStringLiteral("sev-info"));
+            html += QStringLiteral("<tr><td class='%1'>%2</td><td>%3</td><td class='mono'>%4</td><td><b>%5</b></td><td>%6</td></tr>")
+                        .arg(cls,
+                             htmlEsc(f.severity.toUpper()),
+                             htmlEsc(f.category),
+                             f.hostIp.isEmpty() ? QStringLiteral("LAN") : htmlEsc(f.hostIp),
+                             htmlEsc(f.title),
+                             htmlEsc(f.detail));
+        }
+        html += QStringLiteral("</table>");
+    }
+
+    // Discovered Hosts & Security Inventory
+    html += QStringLiteral("<h2>3. Host Inventory &amp; Security Posture (%1)</h2>").arg(hosts.size());
+    html += QStringLiteral("<table><tr><th>IP / Status</th><th>Hostname</th><th>MAC / Vendor</th><th>Services &amp; Banners</th>"
+                           "<th>TLS / SMB / Diagnostics</th><th>Hardware / Switch / Topology</th></tr>");
+    for (const HostRecord &h : hosts) {
+        QStringList diag;
+        if (h.hasDuplicateIp) diag.append(QStringLiteral("DUP IP (%1): %2").arg(h.duplicateMethod, h.duplicateSummary()));
+        if (!h.loopbacks.isEmpty()) diag.append(QStringLiteral("Loopbacks: %1").arg(h.loopbackSummary()));
+        if (!h.tlsCerts.isEmpty()) diag.append(QStringLiteral("TLS: %1").arg(h.tlsSummary()));
+        if (!h.smbInfo.dialect.isEmpty()) diag.append(QStringLiteral("SMB: %1").arg(h.smbSummary()));
+        if (!h.ipv6Addresses.isEmpty()) diag.append(QStringLiteral("IPv6: %1").arg(h.ipv6Summary()));
+
+        QStringList hw;
+        if (!h.systemInfo.sysDescr.isEmpty()) hw.append(h.systemInfo.sysDescr);
+        if (!h.modelSerialSummary().isEmpty()) hw.append(h.modelSerialSummary());
+        if (!h.systemInfo.uptimeFormatted.isEmpty()) hw.append(QStringLiteral("Up %1").arg(h.systemInfo.uptimeFormatted));
+        if (!h.switchPortSummary.isEmpty()) hw.append(QStringLiteral("Switch: %1").arg(h.switchPortSummary));
+        if (!h.lldpNeighbors.isEmpty()) hw.append(QStringLiteral("LLDP: %1").arg(h.lldpSummary()));
+
+        html += QStringLiteral(
+            "<tr>"
+            "<td class='mono'><b>%1</b><br>%2%3</td>"
+            "<td>%4</td>"
+            "<td class='mono'>%5<br><span style='color:#475569;'>%6</span></td>"
+            "<td>%7</td>"
+            "<td>%8</td>"
+            "<td>%9</td>"
+            "</tr>")
+                    .arg(htmlEsc(h.ip),
+                         h.online ? QStringLiteral("Online") : QStringLiteral("Offline"),
+                         h.latencyMs >= 0 ? QStringLiteral(" (%1 ms)").arg(h.latencyMs) : QString(),
+                         htmlEsc(h.hostname.isEmpty() ? QStringLiteral("—") : h.hostname),
+                         htmlEsc(h.mac.isEmpty() ? QStringLiteral("—") : h.mac),
+                         htmlEsc(h.vendor),
+                         htmlEsc(h.serviceDetailsSummary().isEmpty() ? h.serviceSummary() : h.serviceDetailsSummary()),
+                         htmlEsc(diag.join(QStringLiteral(" | "))),
+                         htmlEsc(hw.join(QStringLiteral(" | "))));
+    }
+    html += QStringLiteral("</table>");
+
+    // Wave 2 Topology Appendix (VLANs, Routes, CDP)
+    if (!context.wave2.vlans.isEmpty() || !context.wave2.routes.isEmpty() || !context.wave2.cdpNeighbors.isEmpty()) {
+        html += QStringLiteral("<h2>4. Layer 2/3 Switch &amp; Router Appendix (Wave 2)</h2>");
+        if (!context.wave2.vlans.isEmpty()) {
+            html += QStringLiteral("<table><tr><th>Switch</th><th>VLAN ID</th><th>VLAN Name</th></tr>");
+            for (const auto &v : context.wave2.vlans) {
+                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td>%3</td></tr>")
+                            .arg(htmlEsc(v.switchName)).arg(v.vlanId).arg(htmlEsc(v.name));
+            }
+            html += QStringLiteral("</table>");
+        }
+        if (!context.wave2.routes.isEmpty()) {
+            html += QStringLiteral("<table><tr><th>Router</th><th>Destination</th><th>Netmask</th><th>Next Hop</th><th>Metric</th></tr>");
+            for (const auto &r : context.wave2.routes) {
+                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td class='mono'>%3</td><td class='mono'>%4</td><td>%5</td></tr>")
+                            .arg(htmlEsc(r.routerName), htmlEsc(r.destination), htmlEsc(r.netmask), htmlEsc(r.nextHop))
+                            .arg(r.metric);
+            }
+            html += QStringLiteral("</table>");
+        }
+        if (!context.wave2.cdpNeighbors.isEmpty()) {
+            html += QStringLiteral("<table><tr><th>Host</th><th>Local Port</th><th>Remote Device</th><th>Remote Port</th><th>Platform</th></tr>");
+            for (const auto &c : context.wave2.cdpNeighbors) {
+                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td>%3</td><td class='mono'>%4</td><td>%5</td></tr>")
+                            .arg(htmlEsc(c.hostname), htmlEsc(c.localPort), htmlEsc(c.remoteDeviceId),
+                                 htmlEsc(c.remotePortId), htmlEsc(c.remotePlatform));
+            }
+            html += QStringLiteral("</table>");
+        }
+    }
+
+    html += QStringLiteral("<div class='footer'>Omalanscan %1 &nbsp;|&nbsp; Report SHA-256: <span class='mono'>%2</span></div></body></html>")
+                .arg(htmlEsc(context.appVersion), htmlEsc(sha256));
+
+    return html;
 }
 
 } // namespace omalanscan

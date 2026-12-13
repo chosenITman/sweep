@@ -21,7 +21,24 @@ int main(int argc, char *argv[]) {
     const QString version = QStringLiteral("0.2.0");
 
     // Headless CLI commands run on QCoreApplication without needing a display server.
+    // When --pdf or --print is requested on CLI, use an offscreen QGuiApplication so
+    // QPdfWriter/QTextDocument font & print engines work without a display server.
     if (omalanscan::isCliInvocation(argc, argv)) {
+        bool needsGuiEngine = false;
+        for (int i = 1; i < argc; ++i) {
+            const QString a = QString::fromLocal8Bit(argv[i]);
+            if (a == QLatin1String("--pdf") || a == QLatin1String("--print") || a == QLatin1String("--printer")) {
+                needsGuiEngine = true;
+                break;
+            }
+        }
+        if (needsGuiEngine) {
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+            QGuiApplication cliApp(argc, argv);
+            cliApp.setApplicationName("omalanscan");
+            cliApp.setApplicationVersion(version);
+            return omalanscan::runCli(cliApp.arguments(), version);
+        }
         QCoreApplication cliApp(argc, argv);
         cliApp.setApplicationName("omalanscan");
         cliApp.setApplicationVersion(version);

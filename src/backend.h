@@ -1,10 +1,12 @@
 #pragma once
 
+#include "audit.h"
 #include "favorites.h"
 #include "filepicker.h"
 #include "history.h"
 #include "hostmodel.h"
 #include "profiles.h"
+#include "report.h"
 #include "scanner.h"
 
 #include <QObject>
@@ -26,6 +28,7 @@ class Backend : public QObject {
     Q_PROPERTY(int newCount READ newCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int duplicateCount READ duplicateCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int loopbackHostCount READ loopbackHostCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(int auditFindingCount READ auditFindingCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
@@ -46,6 +49,10 @@ class Backend : public QObject {
     Q_PROPERTY(bool detectLoopbacks READ detectLoopbacks WRITE setDetectLoopbacks NOTIFY moduleConfigChanged)
     Q_PROPERTY(bool loopbackSshFallback READ loopbackSshFallback WRITE setLoopbackSshFallback NOTIFY moduleConfigChanged)
     Q_PROPERTY(bool collectSnmpInventory READ collectSnmpInventory WRITE setCollectSnmpInventory NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool auditWave1 READ auditWave1 WRITE setAuditWave1 NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool auditWave2 READ auditWave2 WRITE setAuditWave2 NOTIFY moduleConfigChanged)
+    Q_PROPERTY(QStringList availablePrinters READ availablePrinters NOTIFY printersChanged)
+    Q_PROPERTY(QString defaultPrinter READ defaultPrinter NOTIFY printersChanged)
     Q_PROPERTY(QString sshUsername READ sshUsername WRITE setSshUsername NOTIFY moduleConfigChanged)
     Q_PROPERTY(QString snmpVersion READ snmpVersion WRITE setSnmpVersion NOTIFY moduleConfigChanged)
     Q_PROPERTY(QString snmpCommunity READ snmpCommunity WRITE setSnmpCommunity NOTIFY moduleConfigChanged)
@@ -70,6 +77,7 @@ public:
     int newCount() const;
     int duplicateCount() const;
     int loopbackHostCount() const;
+    int auditFindingCount() const;
     int favoriteCount() const { return m_favorites.count(); }
 
     bool favoritesOnly() const { return m_filterModel.favoritesOnly(); }
@@ -111,6 +119,12 @@ public:
     void setLoopbackSshFallback(bool enabled);
     bool collectSnmpInventory() const { return m_scanConfig.collectSnmpInventory; }
     void setCollectSnmpInventory(bool enabled);
+    bool auditWave1() const { return m_scanConfig.auditWave1; }
+    void setAuditWave1(bool enabled);
+    bool auditWave2() const { return m_scanConfig.auditWave2; }
+    void setAuditWave2(bool enabled);
+    QStringList availablePrinters() const { return m_availablePrinters; }
+    QString defaultPrinter() const { return m_defaultPrinter; }
     QString sshUsername() const { return m_scanConfig.sshUsername; }
     void setSshUsername(const QString &user);
 
@@ -145,6 +159,10 @@ public:
     Q_INVOKABLE bool exportCsvToFile(const QString &filePath, const QString &level = QStringLiteral("full"));
     Q_INVOKABLE void exportJson(const QString &level = QStringLiteral("full"));
     Q_INVOKABLE bool exportJsonToFile(const QString &filePath, const QString &level = QStringLiteral("full"));
+    Q_INVOKABLE void exportPdf();
+    Q_INVOKABLE bool exportPdfToFile(const QString &filePath);
+    Q_INVOKABLE void refreshPrinters();
+    Q_INVOKABLE bool printAuditReport(const QString &printerName = {});
     Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
 
     // Populates the model directly for offline tests and --demo visual captures.
@@ -169,8 +187,10 @@ signals:
     void sipReflectorHostChanged();
     void sipAlgStateChanged();
     void moduleConfigChanged();
+    void printersChanged();
 
 private:
+    omalanscan::ReportContext buildReportContext() const;
     void seedOfflineFavorites();
     void ingestDiscoveredHost(omalanscan::HostRecord record);
     void setLastError(const QString &error);
@@ -189,6 +209,12 @@ private:
     QString m_noticeArg;
     QString m_sipReflectorHost = QStringLiteral("203.0.113.10");
     QString m_sipAlgState;
+    QStringList m_availablePrinters;
+    QString m_defaultPrinter;
+    omalanscan::AuditDriftSummary m_lastDrift;
+    omalanscan::Wave2InfrastructureAudit m_demoWave2;
+    QVector<omalanscan::Ipv6Neighbor> m_demoIpv6;
+    bool m_demoMode = false;
 
     omalanscan::FilePicker *m_filePicker = nullptr;
     omalanscan::FavoritesStore m_favorites;

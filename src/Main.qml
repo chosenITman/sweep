@@ -19,7 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened || printDialog.opened
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
@@ -65,6 +65,8 @@ ApplicationWindow {
             return qsTr("Copied %1").arg(backend.noticeArg)
         if (backend.noticeKind === "exported")
             return qsTr("Exported %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "printed")
+            return qsTr("Sent audit report to %1").arg(backend.noticeArg)
         if (backend.noticeKind === "favorited")
             return qsTr("Saved %1 to favorites").arg(backend.noticeArg)
         if (backend.noticeKind === "unfavorited")
@@ -138,6 +140,19 @@ ApplicationWindow {
         sequence: "Ctrl+J"
         enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportJson()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+P"
+        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        onActivated: backend.exportPdf()
+    }
+    Shortcut {
+        sequence: "Ctrl+P"
+        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        onActivated: {
+            backend.refreshPrinters()
+            printDialog.open()
+        }
     }
     Shortcut {
         sequence: "Escape"
@@ -338,6 +353,59 @@ ApplicationWindow {
                                     }
                                     Label {
                                         text: qsTr("+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MenuSeparator {}
+
+                            MenuItem {
+                                objectName: "exportPdfItem"
+                                implicitHeight: 48
+                                onTriggered: backend.exportPdf()
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("5. Audit Report (.pdf)")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("Printable executive PDF with Wave 1 & Wave 2 findings")
+                                        font.pixelSize: 11
+                                        color: win.mutedColor
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            MenuItem {
+                                objectName: "printAuditItem"
+                                implicitHeight: 48
+                                onTriggered: {
+                                    backend.refreshPrinters()
+                                    printDialog.open()
+                                }
+                                contentItem: ColumnLayout {
+                                    spacing: 2
+                                    LayoutMirroring.enabled: win.rightToLeft
+                                    LayoutMirroring.childrenInherit: true
+                                    Label {
+                                        text: qsTr("Print Audit Report…")
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        color: theme.foreground
+                                    }
+                                    Label {
+                                        text: qsTr("Send formatted audit report to a printer or PDF")
                                         font.pixelSize: 11
                                         color: win.mutedColor
                                         elide: Text.ElideRight
@@ -656,6 +724,11 @@ ApplicationWindow {
                         required property string interfacesSummary
                         required property var lldpNeighbors
                         required property string lldpSummary
+                        required property string tlsSummary
+                        required property string smbSummary
+                        required property string ipv6Summary
+                        required property string switchPort
+                        required property bool hasAuditWarning
 
                         readonly property bool selected: ListView.isCurrentItem
                         readonly property bool expanded: win.expandedIp === ip
@@ -976,6 +1049,52 @@ ApplicationWindow {
                                     }
                                 }
 
+                                ColumnLayout {
+                                    visible: hostRow.tlsSummary.length > 0 || hostRow.smbSummary.length > 0 || hostRow.ipv6Summary.length > 0 || hostRow.switchPort.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Label {
+                                        visible: hostRow.tlsSummary.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: hostRow.hasAuditWarning ? win.errorColor : win.mutedColor
+                                        text: qsTr("TLS: %1").arg(hostRow.tlsSummary)
+                                    }
+
+                                    Label {
+                                        visible: hostRow.smbSummary.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: win.mutedColor
+                                        text: qsTr("SMB: %1").arg(hostRow.smbSummary)
+                                    }
+
+                                    Label {
+                                        visible: hostRow.ipv6Summary.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: win.mutedColor
+                                        text: qsTr("IPv6: %1").arg(hostRow.ipv6Summary)
+                                    }
+
+                                    Label {
+                                        visible: hostRow.switchPort.length > 0
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        font.family: "monospace"
+                                        font.pixelSize: 12
+                                        color: theme.accent
+                                        text: qsTr("Switch port: %1").arg(hostRow.switchPort)
+                                    }
+                                }
+
                                 Flow {
                                     Layout.fillWidth: true
                                     spacing: 8
@@ -1100,6 +1219,24 @@ ApplicationWindow {
                     }
 
                     Label {
+                        objectName: "auditFindingsStatusLabel"
+                        visible: backend.auditFindingCount > 0
+                        text: {
+                            const lang = translator.language
+                            void lang
+                            return qsTr("%Ln audit findings", "", backend.auditFindingCount)
+                        }
+                        color: theme.accent
+                        font.bold: true
+                        font.pixelSize: 12
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: backend.filterText = (backend.filterText === "audit" ? "" : "audit")
+                        }
+                    }
+
+                    Label {
                         objectName: "duplicateStatusLabel"
                         visible: backend.duplicateCount > 0
                         text: {
@@ -1110,6 +1247,11 @@ ApplicationWindow {
                         color: win.errorColor
                         font.bold: true
                         font.pixelSize: 12
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: backend.filterText = (backend.filterText === "duplicate" ? "" : "duplicate")
+                        }
                     }
 
                     Label {
@@ -1155,6 +1297,8 @@ ApplicationWindow {
                     { keys: "C", action: qsTr("Copy selected IP address") },
                     { keys: "Ctrl+E", action: qsTr("Export results to CSV") },
                     { keys: "Ctrl+J", action: qsTr("Export full LAN report to JSON") },
+                    { keys: "Ctrl+Shift+P", action: qsTr("Export network audit to PDF") },
+                    { keys: "Ctrl+P", action: qsTr("Print network audit report") },
                     { keys: "?", action: qsTr("Show or hide shortcuts") },
                     { keys: "Q", action: qsTr("Quit") }
                 ]
@@ -1351,17 +1495,68 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 480
-            spacing: 6
+            implicitWidth: 500
+            spacing: 8
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
-            Label {
-                text: qsTr("Duplicate IP Detection")
-                color: win.mutedColor
-                font.bold: true
-                font.pixelSize: 12
-            }
+            ScrollView {
+                Layout.preferredWidth: 500
+                Layout.maximumWidth: 500
+                Layout.preferredHeight: Math.min(modulesCol.implicitHeight, Math.max(260, win.height - 200))
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                ColumnLayout {
+                    id: modulesCol
+                    width: 484
+                    spacing: 6
+                    LayoutMirroring.enabled: win.rightToLeft
+                    LayoutMirroring.childrenInherit: true
+
+                Label {
+                    text: qsTr("Network Audit Waves")
+                    color: win.mutedColor
+                    font.bold: true
+                    font.pixelSize: 12
+                }
+
+                CheckBox {
+                    objectName: "auditWave1CheckBox"
+                    text: qsTr("Wave 1 Audit — Security Posture & Baseline Drift")
+                    checked: backend.auditWave1
+                    onToggled: backend.auditWave1 = checked
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.pixelSize: 11
+                    text: qsTr("Audits TLS certificates (expiry, self-signed, legacy TLS), SSH/FTP/SMB2 banners & signing, UDP DNS/NTP, IPv6 neighbors, baseline drift, and risk findings.")
+                }
+
+                CheckBox {
+                    objectName: "auditWave2CheckBox"
+                    text: qsTr("Wave 2 Audit — Infrastructure & Switch Deep Dive")
+                    checked: backend.auditWave2
+                    onToggled: backend.auditWave2 = checked
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.pixelSize: 11
+                    text: qsTr("Checks gateway & DNS health, probes for rogue DHCP servers, and walks SNMP switch CAM (port-to-MAC), VLANs, routing tables, and CDP neighbors.")
+                }
+
+                Label {
+                    text: qsTr("Duplicate IP Detection")
+                    color: win.mutedColor
+                    font.bold: true
+                    font.pixelSize: 12
+                }
 
             Label {
                 Layout.fillWidth: true
@@ -1537,6 +1732,9 @@ ApplicationWindow {
                 }
             }
 
+                }
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -1544,6 +1742,97 @@ ApplicationWindow {
                     text: qsTr("Close")
                     Material.roundedScale: theme.radius
                     onClicked: modulesDialog.close()
+                }
+            }
+        }
+    }
+
+    // Print / Save PDF dialog for the full network audit report.
+    Dialog {
+        id: printDialog
+        objectName: "printDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        title: qsTr("Print Network Audit Report")
+        Material.roundedScale: theme.radius
+        background: Rectangle {
+            color: theme.background
+            border.color: win.borderColor
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            implicitWidth: 460
+            spacing: 10
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 460
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 12
+                text: qsTr("Print the formatted executive audit report (findings, LAN health, host security posture, and switch/router tables) to a system printer or save it as a PDF.")
+            }
+
+            Label {
+                text: qsTr("Printer")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            ComboBox {
+                id: printerCombo
+                objectName: "printerCombo"
+                Layout.fillWidth: true
+                Material.roundedScale: theme.radius
+                enabled: backend.availablePrinters.length > 0
+                model: backend.availablePrinters.length > 0
+                    ? backend.availablePrinters
+                    : [qsTr("No system printers detected")]
+                currentIndex: {
+                    if (backend.availablePrinters.length === 0)
+                        return 0
+                    const idx = backend.availablePrinters.indexOf(backend.defaultPrinter)
+                    return idx >= 0 ? idx : 0
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Button {
+                    objectName: "printDialogPdfButton"
+                    text: qsTr("Save as PDF…")
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        printDialog.close()
+                        backend.exportPdf()
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    text: qsTr("Close")
+                    Material.roundedScale: theme.radius
+                    onClicked: printDialog.close()
+                }
+
+                Button {
+                    objectName: "printDialogConfirmButton"
+                    text: qsTr("Print")
+                    highlighted: true
+                    enabled: backend.availablePrinters.length > 0
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        if (backend.printAuditReport(printerCombo.currentText))
+                            printDialog.close()
+                    }
                 }
             }
         }

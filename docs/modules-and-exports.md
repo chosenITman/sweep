@@ -131,7 +131,7 @@ Both the desktop **`Export ▾`** menu and CLI (`--csv` / `--json` + `--level <l
 | **1. Quick Summary** | `summary` / `1` | 6 | `IP,Status,Hostname,MAC,Vendor,LatencyMs` |
 | **2. Standard Scan** | `standard` / `2` | 11 | `IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,Services,ServiceDetails` |
 | **3. Network Diagnostics** | `diagnostics` / `3` | 15 | Level 2 + `DuplicateIP,DuplicateMethod,DuplicateTimestamp,Loopbacks` |
-| **4. Full LAN Audit** | `full` / `audit` / `4` | 21 | Level 3 + `HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location` |
+| **4. Full LAN Audit** | `full` / `audit` / `4` | 25 | Level 3 + `HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location,TlsCertificates,SmbAudit,Ipv6Addresses,SwitchPort` |
 
 All CSV fields follow RFC 4180 quoting/escaping and are written atomically via `QSaveFile`.
 
@@ -278,3 +278,33 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omala
 ```
 
 When `--json` is combined with lower `--level` values (`summary`, `standard`, `diagnostics`), each host object and top-level summary section is trimmed proportionally to match the requested level.
+
+---
+
+## 7. Wave 1 & Wave 2 Audit Modules (`src/audit.{h,cpp}`) & PDF/Print (`src/printer.{h,cpp}`)
+
+### Wave 1 — Security Posture, Service Fingerprinting, IPv6, Drift & Findings
+- **TLS/SSL Certificate Audit:** Connects via `QSslSocket` (`VerifyNone`) to inspect CN, SANs, issuer, `notBefore`/`notAfter`, `daysUntilExpiry`, `expired`, `expiringSoon` (`<= 30d`), `selfSigned`, and `legacyTls` (`TLSv1.0`/`TLSv1.1`).
+- **Banner & SMB2 Probing:** Grabs SSH (`22`), FTP (`21`), SMTP (`25`/`587`) banners; transmits native SMB2 Negotiate requests (`445`) to parse dialect (`2.0.2`–`3.1.1`) and `signingEnabled`/`signingRequired`; probes UDP DNS (`53`) and SNTP/NTP (`123`).
+- **IPv6 Neighbor Discovery:** Queries the Linux kernel directly via Netlink `RTM_GETNEIGH` (`AF_INET6`) and attaches IPv6 addresses to discovered hosts by MAC.
+- **Baseline Drift & Executive Findings:** Compares current scan results against `known-hosts.json` (`addedHosts`, `missingHosts`, `changedHosts`) and generates severity-sorted `findings[]` (`critical`, `warning`, `info`) plus a 64-hex-char `reportSha256` digest over the canonical JSON payload.
+
+### Wave 2 — Layer 2/3 Infrastructure Deep Dive
+- **Gateway & DNS Resolver Health:** Measures default gateway reachability/RTT and UDP/53 query latency to each nameserver in `/etc/resolv.conf`.
+- **Rogue DHCP Detection:** Sends an RFC 2131 `DHCPDISCOVER` broadcast (`68 -> 67`; degrades gracefully if UDP/68 bind requires `CAP_NET_BIND_SERVICE`) and flags a `critical` finding when more than one DHCP server replies.
+- **Switch/Router SNMP Tables (when SNMP is configured):**
+
+| Category | MIB / Object | OID |
+| --- | --- | --- |
+| **Switch CAM (VLAN-aware)** | `Q-BRIDGE-MIB::dot1qTpFdbPort` | `1.3.6.1.2.1.17.7.1.2.2.1.2` |
+| **Switch CAM (fallback)** | `BRIDGE-MIB::dot1dTpFdbAddress` / `dot1dTpFdbPort` | `1.3.6.1.2.1.17.4.3.1.{1,2}` |
+| **Bridge Port to ifIndex** | `BRIDGE-MIB::dot1dBasePortIfIndex` | `1.3.6.1.2.1.17.1.4.1.2` |
+| **VLAN Table** | `Q-BRIDGE-MIB::dot1qVlanStaticName` | `1.3.6.1.2.1.17.7.1.4.3.1.1` |
+| **IPv4 Routing Table** | `RFC1213-MIB::ipRouteDest` / `Metric1` / `NextHop` / `Mask` | `1.3.6.1.2.1.4.21.1.{1,3,7,11}` |
+| **Cisco CDP Neighbors** | `CISCO-CDP-MIB::cdpCacheDeviceId` / `DevicePort` / `Platform` | `1.3.6.1.4.1.9.9.23.1.2.1.1.{6,7,8}` |
+
+### Printable PDF & CUPS Printer Output
+- **HTML Audit Renderer (`buildAuditReportHtml`):** Generates a light, high-contrast landscape executive report containing KPI summary boxes, LAN Context & Infrastructure Health, prioritized Audit Findings, Host Inventory & Security Posture, Wave 2 VLAN/Route/CDP tables, and the report SHA-256 footer.
+- **PDF Export (`exportAuditPdfToFile`):** Uses `QPdfWriter` + `QTextDocument::print()` into an in-memory buffer committed atomically via `QSaveFile`. Works both in the GUI (`Export ▾` → `5. Audit Report (.pdf)` / `Ctrl+Shift+P`) and headlessly over SSH/cron (`omalanscan scan --audit --pdf audit.pdf`).
+- **Direct Printing (`printAuditToPrinter`):** Discovers local CUPS printers via `QPrinterInfo::availablePrinterNames()` and prints via `QPrinter` (`HighResolution`) from the GUI Print dialog (`Ctrl+P`) or CLI (`--print` / `--printer <name>`).
+

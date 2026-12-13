@@ -8,6 +8,8 @@
 #include "netbios.h"
 #include "range.h"
 
+#include <QDateTime>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -457,6 +459,26 @@ Scanner::~Scanner() {
     stop();
 }
 
+Wave2InfrastructureAudit Scanner::lastWave2Audit() const {
+    std::lock_guard<std::mutex> lock(m_resultMutex);
+    return m_lastWave2Audit;
+}
+
+QVector<Ipv6Neighbor> Scanner::lastIpv6Neighbors() const {
+    std::lock_guard<std::mutex> lock(m_resultMutex);
+    return m_lastIpv6Neighbors;
+}
+
+QString Scanner::lastScanStartedAt() const {
+    std::lock_guard<std::mutex> lock(m_resultMutex);
+    return m_lastScanStartedAt;
+}
+
+QString Scanner::lastScanCompletedAt() const {
+    std::lock_guard<std::mutex> lock(m_resultMutex);
+    return m_lastScanCompletedAt;
+}
+
 void Scanner::start(const QVector<quint32> &targets, const ScanConfig &config) {
     stop();
     m_cancel.store(false);
@@ -473,6 +495,18 @@ void Scanner::stop() {
 }
 
 void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
+    QElapsedTimer totalTimer;
+    totalTimer.start();
+    const QString startedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    {
+        std::lock_guard<std::mutex> lock(m_resultMutex);
+        m_lastWave2Audit = Wave2InfrastructureAudit {};
+        m_lastIpv6Neighbors.clear();
+        m_lastScanStartedAt = startedAt;
+        m_lastScanCompletedAt.clear();
+    }
+    m_lastScanDurationMs.store(0);
+
     const int total = targets.size();
     if (total == 0) {
         m_running.store(false);
@@ -662,6 +696,8 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
 
     std::vector<std::thread> enrichPool;
     enrichPool.reserve(static_cast<size_t>(enrichWorkers));
+    std::mutex wave2Mutex;
+    Wave2InfrastructureAudit wave2Audit;
     for (int w = 0; w < enrichWorkers; ++w) {
         enrichPool.emplace_back([&]() {
             while (!m_cancel.load()) {
@@ -768,6 +804,74 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     }
                 }
 
+                if (config.auditWave1 && !m_cancel.load()) {
+                    for (ServiceInfo &svc : rec.services) {
+                        if (m_cancel.load()) {
+                            break;
+                        }
+                        const bool isTlsPort = (svc.port == 443 || svc.port == 8443 || svc.port == 8006
+                                                || svc.port == 9443 || svc.port == 636
+                                                || svc.name.compare(QStringLiteral("HTTPS"), Qt::CaseInsensitive) == 0
+                                                || svc.name.compare(QStringLiteral("TLS"), Qt::CaseInsensitive) == 0);
+                        if (isTlsPort) {
+                            TlsCertInfo cert;
+                            if (probeTlsCertificate(rec.ip, svc.port, &cert, 1200)) {
+                                rec.tlsCerts.append(cert);
+                                if (svc.detail.isEmpty() && !cert.subjectCn.isEmpty()) {
+                                    svc.detail = QStringLiteral("%1 CN=%2").arg(cert.tlsProtocol, cert.subjectCn);
+                                }
+                            }
+                        } else if ((svc.port == 22 || svc.port == 21 || svc.port == 25 || svc.port == 587)
+                                   && svc.detail.isEmpty()) {
+                            const QString banner = probeTextBanner(ipVal, svc.port, 500, &m_cancel);
+                            if (!banner.isEmpty()) {
+                                svc.detail = banner;
+                            }
+                        } else if (svc.port == 445) {
+                            SmbAuditInfo smb;
+                            if (probeSmbAudit(ipVal, &smb, 500, &m_cancel)) {
+                                rec.smbInfo = smb;
+                                if (svc.detail.isEmpty()) {
+                                    svc.detail = rec.smbSummary();
+                                }
+                            }
+                        }
+                    }
+
+                    if (!m_cancel.load() && probeUdpDnsService(ipVal, nullptr, 300)) {
+                        bool hasDns = false;
+                        for (const auto &s : rec.services) {
+                            if (s.port == 53) {
+                                hasDns = true;
+                                break;
+                            }
+                        }
+                        if (!hasDns) {
+                            rec.services.append(ServiceInfo {QStringLiteral("DNS"), 53, QStringLiteral("UDP/53")});
+                        }
+                    }
+                    if (!m_cancel.load()) {
+                        int stratum = 0;
+                        if (probeUdpNtpService(ipVal, &stratum, 300)) {
+                            rec.services.append(ServiceInfo {
+                                QStringLiteral("NTP"), 123, QStringLiteral("Stratum %1").arg(stratum)
+                            });
+                        }
+                    }
+                }
+
+                if (config.auditWave2 && config.snmp.isConfigured() && !m_cancel.load()) {
+                    Wave2InfrastructureAudit hostWave2;
+                    queryHostWave2Snmp(ipVal, rec.hostname, config.snmp, &hostWave2, &m_cancel);
+                    if (!hostWave2.isEmpty()) {
+                        std::lock_guard<std::mutex> lock(wave2Mutex);
+                        for (const auto &c : hostWave2.switchCam) wave2Audit.switchCam.append(c);
+                        for (const auto &v : hostWave2.vlans) wave2Audit.vlans.append(v);
+                        for (const auto &r : hostWave2.routes) wave2Audit.routes.append(r);
+                        for (const auto &n : hostWave2.cdpNeighbors) wave2Audit.cdpNeighbors.append(n);
+                    }
+                }
+
                 if (!m_cancel.load()) {
                     {
                         std::lock_guard<std::mutex> lock(aliveMutex);
@@ -837,7 +941,64 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                 }
             }
         }
+        if (config.auditWave1 && !m_cancel.load()) {
+            const QVector<Ipv6Neighbor> v6List = readSystemIpv6Neighbors();
+            QHash<QString, QStringList> v6ByMac;
+            for (const Ipv6Neighbor &n : v6List) {
+                auto &list = v6ByMac[n.mac];
+                if (!list.contains(n.ipv6)) {
+                    list.append(n.ipv6);
+                }
+            }
+            for (const quint32 ipVal : aliveIps) {
+                HostRecord rec = alive.value(ipVal);
+                const QString mac = normalizeMac(rec.mac);
+                if (!mac.isEmpty() && v6ByMac.contains(mac)) {
+                    rec.ipv6Addresses = v6ByMac.value(mac);
+                    alive.insert(ipVal, rec);
+                    emit hostUpdated(rec);
+                }
+            }
+            std::lock_guard<std::mutex> lock(m_resultMutex);
+            m_lastIpv6Neighbors = v6List;
+        }
+
+        if (config.auditWave2 && !m_cancel.load()) {
+            const LanContextInfo lanCtx = collectLanContext(config.arpTablePath);
+            wave2Audit.health = probeInfrastructureHealth(lanCtx, true, &m_cancel);
+
+            QHash<QString, SwitchCamEntry> camByMac;
+            for (const SwitchCamEntry &c : wave2Audit.switchCam) {
+                if (!c.mac.isEmpty() && !camByMac.contains(c.mac)) {
+                    camByMac.insert(c.mac, c);
+                }
+            }
+            for (const quint32 ipVal : aliveIps) {
+                HostRecord rec = alive.value(ipVal);
+                const QString mac = normalizeMac(rec.mac);
+                if (!mac.isEmpty() && camByMac.contains(mac)) {
+                    const SwitchCamEntry c = camByMac.value(mac);
+                    QString summary = QStringLiteral("%1 %2").arg(c.switchName, c.portName);
+                    if (c.vlanId > 0) {
+                        summary += QStringLiteral(" (VLAN %1)").arg(c.vlanId);
+                    }
+                    rec.switchPortSummary = summary;
+                    alive.insert(ipVal, rec);
+                    emit hostUpdated(rec);
+                }
+            }
+
+            std::lock_guard<std::mutex> lock(m_resultMutex);
+            m_lastWave2Audit = wave2Audit;
+        }
     }
+
+    const QString completedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    {
+        std::lock_guard<std::mutex> lock(m_resultMutex);
+        m_lastScanCompletedAt = completedAt;
+    }
+    m_lastScanDurationMs.store(totalTimer.elapsed());
 
     const bool cancelled = m_cancel.load();
     m_running.store(false);

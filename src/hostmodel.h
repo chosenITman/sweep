@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audit.h"
 #include "dupdetect.h"
 #include "inventory.h"
 #include "loopback.h"
@@ -44,6 +45,10 @@ struct HostRecord {
     SnmpSystemInfo systemInfo;
     QVector<NetworkInterfaceSummary> interfaces;
     QVector<LldpNeighbor> lldpNeighbors;
+    QVector<TlsCertInfo> tlsCerts;
+    SmbAuditInfo smbInfo;
+    QStringList ipv6Addresses;
+    QString switchPortSummary;
 
     bool hasService(const QString &serviceName) const;
     QString serviceSummary() const;
@@ -53,6 +58,10 @@ struct HostRecord {
     QString modelSerialSummary() const;
     QString interfacesSummary() const;
     QString lldpSummary() const;
+    QString tlsSummary() const;
+    QString smbSummary() const;
+    QString ipv6Summary() const;
+    bool hasAuditWarning() const;
 };
 
 // QAbstractListModel storing discovered hosts sorted ascending by IPv4 address.
@@ -98,6 +107,11 @@ public:
         InterfacesSummaryRole,
         LldpNeighborsRole,
         LldpSummaryRole,
+        TlsSummaryRole,
+        SmbSummaryRole,
+        Ipv6SummaryRole,
+        SwitchPortRole,
+        HasAuditWarningRole,
     };
 
     explicit HostModel(QObject *parent = nullptr);

@@ -18,7 +18,9 @@ Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick i
 | **Loopback Discovery** | Native SNMPv2c/v3 `IF-MIB` (`ifType == 24`) & `IP-ADDR-MIB` walker, local `QNetworkInterface` inspection, optional key-based SSH fallback (`ip addr` / `ifconfig`), and WMI output parsing |
 | **LAN & Hardware Inventory** | Native SNMPv2-MIB `system` (OS/firmware, uptime, location, contact), `ENTITY-MIB` model & serial number, `IF-MIB` port speeds (10M to 10G+ `ifHighSpeed`), IEEE 802.1AB LLDP neighbor topology, plus scanner-side LAN context |
 | **SIP ALG Detector** | Built-in UDP 5060 SIP `OPTIONS` + SDP probe with an included zero-dependency reflector daemon (`server/sip-reflector/`) to verify whether NAT routers rewrite SIP headers |
-| **4-Level Export Engine** | Progressive `Export ▾` menu & CLI `--level` flag: `1. Quick Summary (.csv)`, `2. Standard Scan (.csv)`, `3. Network Diagnostics (.csv)`, and `4. Full LAN Audit (.json)` (Schema v2) |
+| **Wave 1 Audit (Security & Drift)** | Native TLS certificate audit (CN/SANs, expiry, self-signed, legacy TLS), SSH/FTP/SMTP banners, SMB2 dialect & signing check, UDP DNS/NTP discovery, Netlink IPv6 neighbors, baseline drift, and prioritized risk `findings[]` |
+| **Wave 2 Audit (Infrastructure)** | Gateway & DNS resolver health/latency, RFC 2131 Rogue DHCP server probe, plus SNMP switch CAM port-to-MAC mapping (`BRIDGE-MIB`/`Q-BRIDGE-MIB`), VLAN tables, IPv4 routing tables, and Cisco CDP neighbors |
+| **Export, PDF & Direct Print** | Progressive `Export ▾` menu & CLI: Levels 1–4 (`.csv` / Schema v2 `.json` with SHA-256 provenance), **`5. Audit Report (.pdf)`**, and **`Print Audit Report…`** to any CUPS printer |
 | **Desktop & Headless CLI** | Keyboard-driven Omarchy Material UI + full zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`) for SSH sessions, cron jobs, scripts, and AI agents |
 
 ---
@@ -52,34 +54,48 @@ When SNMP credentials are configured and Inventory is enabled, Omalanscan enrich
 - **LLDP neighbor topology:** IEEE 802.1AB `LLDP-MIB` (`1.0.8802.1.1.2`) local-to-remote switch port links, neighbor system names, port descriptions, and chassis IDs.
 - **Scanner-side LAN context:** Captures the scanning workstation's hostname, OS, default gateway (`/proc/net/route`), DNS servers (`/etc/resolv.conf`), local NICs (IPv4/IPv6/MAC/MTU), and ARP cache count for full audit reports.
 
-### 5. SIP ALG Detector & Reflector Daemon
+### 5. Wave 1 & Wave 2 Full Network Audit (`M` → Modules)
+Enable deep security and infrastructure auditing per scan in the **Modules** dialog (`M`) or via CLI (`--audit`, `--audit-wave1`, `--audit-wave2`):
+- **Wave 1 Audit — Security Posture & Baseline Drift:**
+  - **TLS/SSL Certificate Audit:** Inspects HTTPS/TLS ports (`443`, `8443`, `8006`, `9443`, `636`) for subject CN, SANs, issuer, expiry countdown, expired/expiring-soon alerts, self-signed certs, and deprecated `TLSv1.0`/`TLSv1.1`.
+  - **Service Banner & SMB2 Fingerprinting:** Captures SSH/FTP/SMTP banners and sends native SMB2 Negotiate probes (`445`) to inspect dialect (`SMB 2.0.2`–`3.1.1`) and whether SMB signing is required.
+  - **UDP Services & IPv6 Neighbors:** Probes UDP DNS (`53`) and NTP (`123`, reporting stratum), and reads Linux IPv6 neighbors natively via Netlink `RTM_GETNEIGH`.
+  - **Baseline Drift & Executive Findings:** Compares online hosts against `known-hosts.json` (`addedHosts`, `missingHosts`, `changedHosts`) and rolls up prioritized `critical` / `warning` / `info` risk `findings[]` plus a report SHA-256 digest.
+- **Wave 2 Audit — Infrastructure & Switch Deep Dive:**
+  - **Gateway & DNS Health:** Measures default gateway reachability/RTT and probes every resolver in `/etc/resolv.conf`.
+  - **Rogue DHCP Server Detection:** Broadcasts an RFC 2131 `DHCPDISCOVER` and flags a `critical` finding if multiple DHCP servers reply.
+  - **Switch CAM, VLAN, Routing & CDP Tables (SNMP):** Walks `BRIDGE-MIB` / `Q-BRIDGE-MIB` to correlate endpoint MACs to exact physical switch ports and VLANs, captures router IPv4 routing tables (`RFC1213-MIB`), and discovers Cisco CDP neighbors alongside LLDP.
+
+### 6. SIP ALG Detector & Reflector Daemon
 Test whether your gateway/router has a broken **SIP ALG** rewriting VoIP packets:
 - Enter a reflector IP or hostname in the SIP ALG bar and click **Check SIP ALG**.
 - Sends a synthetic UDP 5060 SIP `OPTIONS` + SDP payload and compares the echoed bytes to report **`SIP ALG: OFF`** (clean passthrough), **`SIP ALG: ON`** (payload rewritten), or **`SIP ALG: TIMEOUT`**.
 - Includes a ready-to-deploy zero-dependency Python 3 reflector + systemd unit in [server/sip-reflector/](server/sip-reflector/README.md).
 
-### 6. Desktop Workflow, Favorites, Profiles & Live Filtering
+### 7. Desktop Workflow, Favorites, Profiles & Live Filtering
 - **Persistent Favorites (`S` / `F`):** Pin important devices (`~/.local/share/omalanscan/favorites.json`, IPv4-keyed for multi-IP/VIP hosts). Favorites remain visible as `Offline` when powered down so **Wake-on-LAN** (`W`) works anytime.
 - **New Device History (`NEW` badge):** Tracks known hosts (`~/.local/share/omalanscan/known-hosts.json`) and badges newly joined devices automatically.
 - **Custom Ports & Scan Profiles (`P`):** Save named target ranges and custom TCP port lists (e.g., `80, 443, 22, Proxmox:8006, Forgejo:3000`) to `~/.local/share/omalanscan/profiles.json`.
 - **Scan Modules & SNMP Dialog (`M`):** Configure Duplicate IP, Loopback, Inventory, SSH fallback, and SNMPv2c/v3 settings with inline contextual help captions under every option.
 - **One-click host actions:** Open HTTP/HTTPS/IPP (including custom web ports) in your browser, launch SSH in your terminal, open RDP in Remmina, mount SMB shares in your file manager, copy IP/MAC, or send a 102-byte Wake-on-LAN magic packet.
-- **Rich live filter (`/`):** Filter instantaneously by IP, hostname, MAC, vendor, workgroup, service, hardware/OS, model/serial, location, LLDP neighbor, or special keywords: `new`, `duplicate` / `dup` / `conflict`, and `loopback` / `lo`.
+- **Rich live filter (`/`):** Filter instantaneously by IP, hostname, MAC, vendor, workgroup, service, hardware/OS, model/serial, location, LLDP neighbor, TLS/SMB/IPv6/switch port, or special keywords: `new`, `duplicate` / `dup` / `conflict`, `loopback` / `lo`, and `audit` / `risk` / `warning`.
 
 ---
 
-## 4-Level Progressive Export Engine
+## Export, PDF & Direct Printing
 
-Both the desktop **`Export ▾`** dropdown menu and the headless CLI (`--level`) share the same 4-level report serializer (`src/report.{h,cpp}`):
+Both the desktop **`Export ▾`** dropdown menu and the headless CLI (`--level`, `--pdf`, `--print`) share the same report engine (`src/report.{h,cpp}` + `src/printer.{h,cpp}`):
 
-| Level | GUI Menu Item | CLI `--level` | Format | What's Included |
+| Option | GUI Menu Item | CLI Flag | Format | What's Included |
 | --- | --- | --- | --- | --- |
-| **1** | `1. Quick Summary (.csv)` | `summary` / `1` | 6-col CSV (or minimal JSON) | `IP`, `Status`, `Hostname`, `MAC`, `Vendor`, `LatencyMs` |
-| **2** | `2. Standard Scan (.csv)` | `standard` / `2` | 11-col CSV (or standard JSON) | Level 1 + `Workgroup`, `New`, `Favorite`, `Services`, `ServiceDetails` (HTTP titles/banners) |
-| **3** | `3. Network Diagnostics (.csv)` | `diagnostics` / `3` | 15-col CSV (or diagnostics JSON) | Level 2 + `DuplicateIP`, `DuplicateMethod`, `DuplicateTimestamp`, `Loopbacks` (+ top-level `duplicateIps[]` & `loopbacks[]` in JSON) |
-| **4** | `4. Full LAN Audit (.json)` | `full` / `audit` / `4` | Schema v2 JSON (or 21-col CSV) | Level 3 + `HardwareOS`, `ModelSerial`, `Uptime`, `Interfaces`, `LldpNeighbors`, `Location`, plus scanner `lanContext`, `sipAlg`, and `lldpTopology[]` in JSON |
+| **1** | `1. Quick Summary (.csv)` | `--csv --level summary` | 6-col CSV | `IP`, `Status`, `Hostname`, `MAC`, `Vendor`, `LatencyMs` |
+| **2** | `2. Standard Scan (.csv)` | `--csv --level standard` | 11-col CSV | Level 1 + `Workgroup`, `New`, `Favorite`, `Services`, `ServiceDetails` |
+| **3** | `3. Network Diagnostics (.csv)` | `--csv --level diagnostics` | 15-col CSV | Level 2 + `DuplicateIP`, `DuplicateMethod`, `DuplicateTimestamp`, `Loopbacks` |
+| **4** | `4. Full LAN Audit (.json)` | `--json --level full` | Schema v2 JSON (or 25-col CSV) | Level 3 + Hardware/OS, Interfaces, LLDP, Wave 1/2 Audit (`findings[]`, `drift`, `provenance`, `tlsCertificates`, `smb`, `ipv6Neighbors`, `infrastructureHealth`, `switchCam`, `vlans`, `routes`, `cdpNeighbors`, `reportSha256`), LAN context & SIP ALG |
+| **5** | `5. Audit Report (.pdf)` | `--pdf <file.pdf>` | Landscape PDF | Print-formatted executive network audit report (KPI summary, LAN health, prioritized findings, host security table, Wave 2 switch/router appendix, SHA-256 footer) |
+| **Print** | `Print Audit Report…` | `--print` / `--printer <name>` | Direct CUPS Print | Opens the native Print dialog to send the formatted executive audit directly to any CUPS printer or save as PDF |
 
-Keyboard shortcuts `Ctrl+E` (21-column full CSV) and `Ctrl+J` (Level 4 full JSON) open the native `xdg-desktop-portal` Save dialog and write files atomically via `QSaveFile`.
+Keyboard shortcuts `Ctrl+E` (25-column full CSV), `Ctrl+J` (Level 4 full JSON), `Ctrl+Shift+P` (Audit PDF), and `Ctrl+P` (Print Audit dialog) write files atomically via `QSaveFile`.
 
 For full column definitions, JSON Schema v2 structure, and SNMP OID tables, see [docs/modules-and-exports.md](docs/modules-and-exports.md).
 
@@ -108,7 +124,12 @@ Every CLI subcommand runs purely on `QCoreApplication` with zero X11/Wayland req
 | --- | --- | --- |
 | `--json` | off | Output unified Schema v2 JSON report |
 | `--csv` | off | Output RFC 4180 CSV report |
+| `--pdf <file>` | none | Render executive network audit report directly to PDF (runs offscreen with no display needed) |
+| `--print` / `--printer <name>` | off | Print executive network audit report directly to the default or named CUPS printer |
 | `--level <lvl>` | `full` | Detail level: `summary` (`1`), `standard` (`2`), `diagnostics` (`3`), or `full` (`4`) |
+| `--audit` | off | Enable both Wave 1 & Wave 2 full network audit modules |
+| `--audit-wave1` / `--no-audit-wave1` | off | Enable/disable Wave 1 Audit (TLS certs, SSH/FTP/SMB2 banners, UDP DNS/NTP, IPv6, drift, findings) |
+| `--audit-wave2` / `--no-audit-wave2` | off | Enable/disable Wave 2 Audit (gateway/DNS health, rogue DHCP probe, SNMP CAM/VLAN/routes/CDP) |
 | `--ports <spec>` | default 7 ports | Custom TCP ports (e.g., `"22, 80, Proxmox:8006, Forgejo:3000"`) |
 | `--profile <name>` | none | Load range and custom ports from `~/.local/share/omalanscan/profiles.json` |
 | `--no-mdns` | mDNS on | Skip RFC 6762 mDNS / Bonjour discovery |
@@ -152,11 +173,14 @@ omalanscan scan 192.168.1.0/24 --csv --level summary > inventory.csv
 # Level 3 network diagnostics (Duplicate IPs + Loopbacks via SNMPv2c)
 omalanscan scan 192.168.1.0/24 --loopback --snmp-community public --csv --level diagnostics > diag.csv
 
-# Level 4 full LAN audit with SNMPv3 (hardware, interfaces, LLDP, LAN context)
+# Level 4 full network audit (Wave 1 + Wave 2) exported to both JSON and printable PDF
 omalanscan scan 192.168.1.0/24 \
-  --loopback --inventory \
+  --audit --loopback --inventory \
   --snmp-version 3 --snmp-user netaudit --snmp-auth-proto SHA256 --snmp-auth-pass 'readonly-pass' \
-  --json --level full > lan-audit.json
+  --pdf lan-audit.pdf --json --level full > lan-audit.json
+
+# Print a Wave 1 + Wave 2 audit directly to your default CUPS printer
+omalanscan scan 192.168.1.0/24 --audit --print
 
 # Loopback discovery via key-based SSH fallback on a homelab subnet
 omalanscan scan --profile Homelab --loopback-ssh --ssh-user admin --json
@@ -184,8 +208,10 @@ omalanscan wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
 | `M` | Open Scan Modules & SNMP dialog |
 | `W` | Send Wake-on-LAN to selected host |
 | `C` | Copy selected IP address |
-| `Ctrl+E` | Export full 21-column CSV report |
+| `Ctrl+E` | Export full 25-column CSV report |
 | `Ctrl+J` | Export full Schema v2 JSON LAN audit report |
+| `Ctrl+Shift+P` | Export formatted executive Network Audit to PDF |
+| `Ctrl+P` | Open Print Network Audit Report dialog (CUPS printer or PDF) |
 | `Escape` | Unfocus input / collapse drawer / clear filter |
 | `?` | Show or hide keyboard shortcuts overlay |
 | `Q` | Quit |

@@ -1,6 +1,7 @@
 #include "backend.h"
 
 #include "portalfilepicker.h"
+#include "printer.h"
 #include "range.h"
 #include "report.h"
 #include "sipalg.h"
@@ -59,10 +60,12 @@ Backend::Backend(omalanscan::FilePicker *filePicker,
     connect(&m_scanner, &omalanscan::Scanner::finished, this,
             [this](bool cancelled) {
                 if (!cancelled) {
+                    m_lastDrift = omalanscan::computeAuditDrift(m_history.entries(), m_hostModel.records());
                     m_history.recordScanResults(m_hostModel.records());
                 }
                 m_scanning = false;
                 emit scanningChanged();
+                emit aliveCountChanged();
                 setNotice(cancelled ? QStringLiteral("stopped") : QStringLiteral("complete"));
             },
             Qt::QueuedConnection);
@@ -125,6 +128,11 @@ int Backend::loopbackHostCount() const {
     return count;
 }
 
+int Backend::auditFindingCount() const {
+    const auto wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
+    return omalanscan::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState).size();
+}
+
 void Backend::setDetectDuplicateIps(bool enabled) {
     if (m_scanConfig.detectDuplicateIps == enabled) {
         return;
@@ -170,6 +178,22 @@ void Backend::setCollectSnmpInventory(bool enabled) {
         return;
     }
     m_scanConfig.collectSnmpInventory = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setAuditWave1(bool enabled) {
+    if (m_scanConfig.auditWave1 == enabled) {
+        return;
+    }
+    m_scanConfig.auditWave1 = enabled;
+    emit moduleConfigChanged();
+}
+
+void Backend::setAuditWave2(bool enabled) {
+    if (m_scanConfig.auditWave2 == enabled) {
+        return;
+    }
+    m_scanConfig.auditWave2 = enabled;
     emit moduleConfigChanged();
 }
 
@@ -633,6 +657,33 @@ void Backend::exportJson(const QString &level) {
         });
 }
 
+omalanscan::ReportContext Backend::buildReportContext() const {
+    omalanscan::ReportContext ctx;
+    const QString ver = QCoreApplication::applicationVersion();
+    ctx.appVersion = ver.isEmpty() ? QStringLiteral("0.2.0") : ver;
+    ctx.range = m_targetRange;
+    ctx.totalTargets = m_totalCount;
+    ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
+    ctx.sipReflectorHost = m_sipReflectorHost;
+    ctx.sipAlgStatus = m_sipAlgState;
+    ctx.lanContext = omalanscan::collectLanContext(m_scanConfig.arpTablePath);
+    ctx.drift = m_lastDrift;
+    ctx.ipv6Neighbors = m_demoMode ? m_demoIpv6 : m_scanner.lastIpv6Neighbors();
+    ctx.wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
+
+    ctx.provenance.scanStartedAt = m_scanner.lastScanStartedAt();
+    ctx.provenance.scanCompletedAt = m_scanner.lastScanCompletedAt();
+    ctx.provenance.scanDurationMs = m_scanner.lastScanDurationMs();
+    ctx.provenance.wave1Enabled = m_demoMode ? true : m_scanConfig.auditWave1;
+    ctx.provenance.wave2Enabled = m_demoMode ? true : m_scanConfig.auditWave2;
+    ctx.provenance.duplicateIpEnabled = m_scanConfig.detectDuplicateIps;
+    ctx.provenance.loopbackEnabled = m_scanConfig.detectLoopbacks;
+    ctx.provenance.snmpEnabled = m_scanConfig.snmp.isConfigured();
+    ctx.provenance.snmpVersionLabel = snmpVersion();
+    ctx.provenance.portsSpec = m_customPorts;
+    return ctx;
+}
+
 bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
     if (filePath.trimmed().isEmpty()) {
         setLastError(QStringLiteral("Export path is empty"));
@@ -646,16 +697,7 @@ bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
         return false;
     }
 
-    omalanscan::ReportContext ctx;
-    const QString ver = QCoreApplication::applicationVersion();
-    ctx.appVersion = ver.isEmpty() ? QStringLiteral("0.2.0") : ver;
-    ctx.range = m_targetRange;
-    ctx.totalTargets = m_totalCount;
-    ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
-    ctx.sipReflectorHost = m_sipReflectorHost;
-    ctx.sipAlgStatus = m_sipAlgState;
-    ctx.lanContext = omalanscan::collectLanContext(m_scanConfig.arpTablePath);
-
+    const omalanscan::ReportContext ctx = buildReportContext();
     const omalanscan::ExportLevel parsedLevel = omalanscan::parseExportLevel(level);
     const QJsonObject root = omalanscan::buildUnifiedReportJson(ctx, m_hostModel.records(), parsedLevel);
     const QByteArray out = QJsonDocument(root).toJson(QJsonDocument::Indented);
@@ -666,6 +708,67 @@ bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
 
     setLastError({});
     setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
+    return true;
+}
+
+void Backend::exportPdf() {
+    if (m_hostModel.rowCount() == 0) {
+        return;
+    }
+    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
+    const QString suggested = QStringLiteral("omalanscan-audit-%1.pdf").arg(stamp);
+    m_filePicker->saveFile(
+        QStringLiteral("Export Audit PDF"),
+        suggested,
+        QStringLiteral("PDF documents"),
+        QStringLiteral("*.pdf"),
+        [this](const QString &path, const QString &error) {
+            if (!error.isEmpty()) {
+                setLastError(error);
+                return;
+            }
+            if (!path.isEmpty()) {
+                exportPdfToFile(path);
+            }
+        });
+}
+
+bool Backend::exportPdfToFile(const QString &filePath) {
+    const omalanscan::ReportContext ctx = buildReportContext();
+    const QString html = omalanscan::buildAuditReportHtml(ctx, m_hostModel.records());
+    QString err;
+    if (!omalanscan::exportAuditPdfToFile(html, filePath, &err)) {
+        setLastError(err);
+        return false;
+    }
+    setLastError({});
+    setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
+    return true;
+}
+
+void Backend::refreshPrinters() {
+    m_availablePrinters = omalanscan::availablePrinters();
+    m_defaultPrinter = omalanscan::defaultPrinterName();
+    emit printersChanged();
+}
+
+bool Backend::printAuditReport(const QString &printerName) {
+    if (m_hostModel.rowCount() == 0) {
+        setLastError(QStringLiteral("No scan results to print"));
+        return false;
+    }
+    const omalanscan::ReportContext ctx = buildReportContext();
+    const QString html = omalanscan::buildAuditReportHtml(ctx, m_hostModel.records());
+    QString err;
+    if (!omalanscan::printAuditToPrinter(html, printerName, &err)) {
+        setLastError(err);
+        return false;
+    }
+    setLastError({});
+    const QString target = printerName.trimmed().isEmpty()
+        ? (m_defaultPrinter.isEmpty() ? QStringLiteral("printer") : m_defaultPrinter)
+        : printerName.trimmed();
+    setNotice(QStringLiteral("printed"), target);
     return true;
 }
 
@@ -721,6 +824,7 @@ void Backend::loadFixtureHosts(const QVector<omalanscan::HostRecord> &records) {
 
 void Backend::loadDemoFixtures() {
     using namespace omalanscan;
+    m_demoMode = true;
     setTargetRange(QStringLiteral("192.0.2.0/24"));
 
     auto makeHost = [](const char *ipStr, const char *name, const char *mac,
@@ -763,9 +867,16 @@ void Backend::loadDemoFixtures() {
         LldpNeighbor {QStringLiteral("sfp+1"), QStringLiteral("core-sw01.lan"), QStringLiteral("Gi0/24"),
                       QStringLiteral("Uplink to Core"), QStringLiteral("74:83:C2:AA:BB:01"), QStringLiteral("USW-Pro-24")},
     };
+    gw.tlsCerts = {
+        TlsCertInfo {443, QStringLiteral("gateway.lan"), {QStringLiteral("gateway.lan")},
+                     QStringLiteral("HomeLab CA"), QStringLiteral("2026-01-01T00:00:00Z"),
+                     QStringLiteral("2027-01-01T00:00:00Z"), 180, false, false, false,
+                     QStringLiteral("TLSv1.3"), false},
+    };
+    gw.ipv6Addresses = {QStringLiteral("fe80::7683:c2ff:fe01:203")};
 
     HostRecord pve = makeHost("192.0.2.10", "pve-node01.lan", "BC:24:11:10:20:30", "Proxmox Server Solutions GmbH", "", 2, true, true, false,
-                              {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, ""}});
+                              {{"HTTP", 80, "Proxmox Virtual Environment"}, {"HTTPS", 443, ""}, {"SSH", 22, "SSH-2.0-OpenSSH_9.9p1 Debian"}});
     pve.loopbacks = {
         LoopbackInterface {1, QStringLiteral("lo"), QStringLiteral("up"),
                            {LoopbackAddress {QStringLiteral("127.0.0.1"), QStringLiteral("255.0.0.0")}},
@@ -774,9 +885,18 @@ void Backend::loadDemoFixtures() {
     pve.systemInfo.sysDescr = QStringLiteral("Linux pve-node01 6.12.118-pve x86_64");
     pve.systemInfo.uptimeTicks = 246912000;
     pve.systemInfo.uptimeFormatted = formatTimeticks(pve.systemInfo.uptimeTicks);
+    pve.tlsCerts = {
+        TlsCertInfo {443, QStringLiteral("pve-node01.lan"), {QStringLiteral("pve-node01.lan")},
+                     QStringLiteral("pve-node01.lan"), QStringLiteral("2025-12-01T00:00:00Z"),
+                     QStringLiteral("2026-12-25T00:00:00Z"), 12, false, true, true,
+                     QStringLiteral("TLSv1.3"), false},
+    };
+    pve.switchPortSummary = QStringLiteral("core-sw01.lan Gi0/2 (VLAN 10)");
 
     HostRecord ws = makeHost("192.0.2.42", "win-workstation", "00:1B:21:44:55:66", "Intel Corporate", "OFFICE", 4, true, false, false,
-                             {{"RDP", 3389, ""}, {"SMB", 445, ""}});
+                             {{"RDP", 3389, ""}, {"SMB", 445, "SMB 3.1.1 (signing optional)"}});
+    ws.smbInfo = SmbAuditInfo {QStringLiteral("SMB 3.1.1"), true, false};
+    ws.switchPortSummary = QStringLiteral("core-sw01.lan Gi0/12 (VLAN 20)");
     ws.hasDuplicateIp = true;
     ws.duplicateMethod = QStringLiteral("active-arp");
     ws.duplicateTimestamp = QStringLiteral("2026-01-15T12:00:00Z");
@@ -784,6 +904,27 @@ void Backend::loadDemoFixtures() {
         MacVendorEntry {QStringLiteral("00:1B:21:44:55:66"), QStringLiteral("Intel Corporate"), QStringLiteral("active-arp")},
         MacVendorEntry {QStringLiteral("B8:27:EB:99:AA:BB"), QStringLiteral("Raspberry Pi Foundation"), QStringLiteral("active-arp")},
     };
+
+    m_demoWave2 = Wave2InfrastructureAudit {};
+    m_demoWave2.health.gatewayIp = QStringLiteral("192.0.2.1");
+    m_demoWave2.health.gatewayReachable = true;
+    m_demoWave2.health.gatewayLatencyMs = 1;
+    m_demoWave2.health.dnsResolvers = {DnsResolverHealth {QStringLiteral("192.0.2.88"), true, 2}};
+    m_demoWave2.health.dhcpProbeAvailable = true;
+    m_demoWave2.health.dhcpServers = {
+        DhcpServerOffer {QStringLiteral("192.0.2.1"), QStringLiteral("74:83:C2:01:02:03"),
+                         QStringLiteral("192.0.2.150"), QStringLiteral("255.255.255.0"),
+                         QStringLiteral("192.0.2.1"), {QStringLiteral("192.0.2.88")}, 86400},
+    };
+    m_demoWave2.vlans = {
+        SwitchVlanInfo {QStringLiteral("192.0.2.1"), QStringLiteral("core-sw01.lan"), 10, QStringLiteral("Servers")},
+        SwitchVlanInfo {QStringLiteral("192.0.2.1"), QStringLiteral("core-sw01.lan"), 20, QStringLiteral("Workstations")},
+    };
+    m_demoWave2.routes = {
+        SnmpRouteEntry {QStringLiteral("192.0.2.1"), QStringLiteral("gateway.lan"),
+                        QStringLiteral("0.0.0.0"), QStringLiteral("0.0.0.0"), QStringLiteral("203.0.113.1"), 0},
+    };
+    m_demoIpv6 = {Ipv6Neighbor {QStringLiteral("fe80::7683:c2ff:fe01:203"), QStringLiteral("74:83:C2:01:02:03"), QStringLiteral("eth0")}};
 
     loadFixtureHosts({
         gw,

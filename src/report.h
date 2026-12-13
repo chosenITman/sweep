@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audit.h"
 #include "hostmodel.h"
 #include "inventory.h"
 
@@ -15,14 +16,14 @@ enum class ExportLevel {
     Summary,     // Level 1: IP, Status, Hostname, MAC, Vendor, Ping
     Standard,    // Level 2: + Workgroup, New, Favorite, Services & Banners
     Diagnostics, // Level 3: + Duplicate IP conflicts & Loopback interfaces
-    Full,        // Level 4: + LAN context, SIP ALG, Hardware/OS, Interfaces & LLDP
+    Full,        // Level 4: + LAN context, SIP ALG, Hardware/OS, Interfaces, LLDP & Wave 1/2 Audit
 };
 
 // Parses "summary", "standard", "diagnostics", or "full" (case-insensitive).
 // Defaults to ExportLevel::Full when empty or unrecognized (sets *ok accordingly).
 ExportLevel parseExportLevel(const QString &name, bool *ok = nullptr);
 
-// Scan-level metadata bundled into unified JSON and CSV exports.
+// Scan-level metadata bundled into unified JSON, CSV, PDF, and Print audit reports.
 struct ReportContext {
     QString appVersion = QStringLiteral("0.2.0");
     QString generatedAt; // ISO-8601 UTC (auto-populated if empty)
@@ -32,18 +33,27 @@ struct ReportContext {
     QString sipReflectorHost;
     QString sipAlgStatus; // "", "off", "on", "timeout"
     LanContextInfo lanContext;
+    AuditProvenance provenance;
+    AuditDriftSummary drift;
+    QVector<Ipv6Neighbor> ipv6Neighbors;
+    Wave2InfrastructureAudit wave2;
+    QVector<AuditFinding> findings; // Auto-evaluated if empty when building reports
 };
 
 // RFC 4180 CSV field escaping.
 QString escapeCsvField(const QString &value);
 
-// Builds a CSV report at the requested detail level (6, 11, 15, or 21 columns).
+// Builds a CSV report at the requested detail level (6, 11, 15, or 25 columns).
 QByteArray buildComprehensiveCsv(const QVector<HostRecord> &hosts,
                                  ExportLevel level = ExportLevel::Full);
 
-// Builds the unified JSON report at the requested detail level.
+// Builds the unified Schema v2 JSON report at the requested detail level.
 QJsonObject buildUnifiedReportJson(const ReportContext &context,
                                    const QVector<HostRecord> &hosts,
                                    ExportLevel level = ExportLevel::Full);
+
+// Builds a print-ready HTML executive network audit report (for PDF export and CUPS printing).
+QString buildAuditReportHtml(const ReportContext &context,
+                             const QVector<HostRecord> &hosts);
 
 } // namespace omalanscan

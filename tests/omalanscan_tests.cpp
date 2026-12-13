@@ -20,6 +20,7 @@
 #include <QtTest>
 
 #include "arp.h"
+#include "audit.h"
 #include "backend.h"
 #include "dupdetect.h"
 #include "favorites.h"
@@ -28,6 +29,8 @@
 #include "hostmodel.h"
 #include "inventory.h"
 #include "loopback.h"
+#include "printer.h"
+#include "report.h"
 #include "mdns.h"
 #include "netbios.h"
 #include "oui.h"
@@ -484,9 +487,9 @@ private slots:
         QVERIFY(parseIpv4("192.0.2.20", &ip20));
 
         // Insert out of order; HostModel must maintain numeric ascending IP order.
-        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}});
-        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}});
-        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, true, {}, false, {}, {}, {}, {}, {}, {}, {}});
+        model.upsertHost(HostRecord {ip20, "192.0.2.20", "nas", "00:11:32:AA:BB:CC", "Synology", "", 2, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}});
+        model.upsertHost(HostRecord {ip5, "192.0.2.5", "router", "74:83:C2:01:02:03", "Ubiquiti", "", 1, true, false, false, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}});
+        model.upsertHost(HostRecord {ip10, "192.0.2.10", "", "", "", "", 4, true, false, true, {}, false, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}});
 
         QCOMPARE(model.rowCount(), 3);
         QCOMPARE(model.hostAt(0)->ip, QString("192.0.2.5"));
@@ -610,7 +613,8 @@ private slots:
         QVERIFY(content.startsWith(
             "IP,Status,Hostname,MAC,Vendor,Workgroup,LatencyMs,New,Favorite,"
             "Services,ServiceDetails,DuplicateIP,DuplicateMethod,DuplicateTimestamp,"
-            "Loopbacks,HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location\n"));
+            "Loopbacks,HardwareOS,ModelSerial,Uptime,Interfaces,LldpNeighbors,Location,"
+            "TlsCertificates,SmbAudit,Ipv6Addresses,SwitchPort\n"));
         QVERIFY(content.contains(
             "192.0.2.15,Online,fileserver,00:11:32:12:34:56,\"Acme, \"\"Inc.\"\"\",OFFICE,3,No,No,"
             "\"HTTP, SMB\",HTTP:80 (NAS); SMB:445"));
@@ -1576,13 +1580,254 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!modulesDialog->property("visible").toBool());
 
-        // Verify demo duplicate IP status counter is visible.
+        // Verify demo duplicate IP status counter and audit findings counter are visible.
         auto *dupStatus = item(window->contentItem(), "duplicateStatusLabel");
         QVERIFY(dupStatus);
         QCOMPARE(dupStatus->property("text").toString(), QString("1 duplicate IP"));
 
+        auto *findingsStatus = item(window->contentItem(), "auditFindingsStatusLabel");
+        QVERIFY(findingsStatus);
+        QVERIFY(findingsStatus->property("visible").toBool());
+        QVERIFY(backend.auditFindingCount() >= 3);
+
+        // Verify Wave 1 & Wave 2 audit checkboxes exist and toggle cleanly.
+        backend.setAuditWave1(true);
+        backend.setAuditWave2(true);
+        QVERIFY(backend.auditWave1());
+        QVERIFY(backend.auditWave2());
+
+        // Ctrl+P opens Print Network Audit Report dialog; Escape closes it cleanly.
+        auto *printDialog = window->findChild<QObject *>("printDialog");
+        QVERIFY(printDialog);
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(printDialog->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!printDialog->property("visible").toBool());
+
+        // Export demo audit to PDF via Backend::exportPdfToFile.
+        const QString pdfPath = dir.filePath("demo-audit.pdf");
+        QVERIFY(backend.exportPdfToFile(pdfPath));
+        QFile pdfFile(pdfPath);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        const QByteArray pdfBytes = pdfFile.readAll();
+        QVERIFY(pdfBytes.startsWith("%PDF-"));
+        QVERIFY(pdfBytes.size() > 1500);
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
+    }
+
+    void wave1AuditParsesSmbNtpIpv6AndComputesDriftAndFindings() {
+        using namespace omalanscan;
+
+        // 1. SMB2 Negotiate request + synthetic response (SMB 3.1.1, signing enabled, not required)
+        const QByteArray smbReq = buildSmb2NegotiateRequest();
+        QVERIFY(smbReq.size() > 100);
+        QCOMPARE(smbReq.mid(4, 4), QByteArray("\xFE" "SMB", 4));
+
+        QByteArray smbResp(4 + 64 + 65, '\x00');
+        smbResp.replace(4, 4, "\xFE" "SMB");
+        smbResp[68] = 65;   // StructureSize = 65
+        smbResp[70] = 0x01; // SecurityMode: signingEnabled=1, signingRequired=0
+        smbResp[72] = 0x11; // Dialect LE16 = 0x0311 (SMB 3.1.1)
+        smbResp[73] = 0x03;
+
+        SmbAuditInfo smb;
+        QVERIFY(parseSmb2NegotiateResponse(smbResp, &smb));
+        QCOMPARE(smb.dialect, QString("SMB 3.1.1"));
+        QVERIFY(smb.signingEnabled);
+        QVERIFY(!smb.signingRequired);
+
+        // 2. NTP request & server response (mode 4, stratum 2)
+        const QByteArray ntpReq = buildNtpClientRequest();
+        QCOMPARE(ntpReq.size(), 48);
+        QByteArray ntpResp(48, '\x00');
+        ntpResp[0] = static_cast<char>(0x24); // VN=4, Mode=4 (server)
+        ntpResp[1] = 2;                       // Stratum 2
+        int stratum = -1;
+        QVERIFY(parseNtpResponse(ntpResp, &stratum));
+        QCOMPARE(stratum, 2);
+
+        // 3. IPv6 neighbor line parser
+        const auto v6 = parseIpv6NeighborLines(
+            "fe80::1 dev eth0 lladdr 74:83:c2:01:02:03 REACHABLE\n"
+            "2001:db8::10 dev eth0 lladdr bc:24:11:10:20:30 STALE\n");
+        QCOMPARE(v6.size(), 2);
+        QCOMPARE(v6.at(0).mac, QString("74:83:C2:01:02:03"));
+        QCOMPARE(v6.at(1).ipv6, QString("2001:db8::10"));
+
+        // 4. Baseline drift calculation (added, missing, mac-changed)
+        QVector<KnownHost> baseline = {
+            KnownHost {"192.0.2.1", "74:83:C2:01:02:03", "gw.lan", "Ubiquiti", "", ""},
+            KnownHost {"192.0.2.50", "00:11:32:AA:BB:CC", "old-nas.lan", "Synology", "", ""},
+        };
+        HostRecord h1;
+        h1.ip = "192.0.2.1";
+        h1.hostname = "gw.lan";
+        h1.mac = "74:83:C2:FF:FF:FF"; // MAC changed!
+        h1.online = true;
+        h1.smbInfo = smb;
+        h1.tlsCerts = {TlsCertInfo {443, "gw.lan", {}, "CA", "", "2020-01-01T00:00:00Z", -10, true, false, false, "TLSv1.0", true}};
+        h1.services = {ServiceInfo {"Telnet", 23, ""}};
+
+        HostRecord h2;
+        h2.ip = "192.0.2.99";
+        h2.hostname = "new-iot.lan";
+        h2.mac = "B8:27:EB:11:22:33";
+        h2.online = true;
+        h2.newlyDiscovered = true;
+
+        const AuditDriftSummary drift = computeAuditDrift(baseline, {h1, h2});
+        QCOMPARE(drift.addedHosts.size(), 1);
+        QCOMPARE(drift.missingHosts.size(), 1);
+        QCOMPARE(drift.changedHosts.size(), 1);
+        QCOMPARE(drift.changedHosts.first().changeType, QString("mac-changed"));
+
+        // 5. Executive risk findings engine (critical findings sorted first)
+        Wave2InfrastructureAudit w2;
+        w2.health.dhcpServers = {
+            DhcpServerOffer {"192.0.2.1", "", "192.0.2.100", "255.255.255.0", "192.0.2.1", {}, 3600},
+            DhcpServerOffer {"192.0.2.250", "", "192.0.2.200", "255.255.255.0", "192.0.2.250", {}, 3600},
+        };
+        const auto findings = evaluateAuditFindings({h1, h2}, drift, w2, QStringLiteral("on"));
+        QVERIFY(findings.size() >= 6);
+        QCOMPARE(findings.first().severity, QString("critical"));
+        bool hasRogueDhcp = false, hasExpiredTls = false, hasTelnet = false, hasSmb = false, hasSipAlg = false;
+        for (const auto &f : findings) {
+            if (f.category == "rogue-dhcp") hasRogueDhcp = true;
+            if (f.category == "tls" && f.severity == "critical") hasExpiredTls = true;
+            if (f.category == "cleartext" && f.severity == "critical") hasTelnet = true;
+            if (f.category == "smb") hasSmb = true;
+            if (f.category == "sip-alg") hasSipAlg = true;
+        }
+        QVERIFY(hasRogueDhcp && hasExpiredTls && hasTelnet && hasSmb && hasSipAlg);
+    }
+
+    void wave2AuditParsesDhcpBridgeCamVlansRoutesAndCdp() {
+        using namespace omalanscan;
+
+        // 1. RFC 2131 DHCPDISCOVER builder + synthetic DHCPOFFER parser
+        const QByteArray mac6 = QByteArray::fromHex("024f4d112233");
+        const quint32 xid = 0x12345678U;
+        const QByteArray discover = buildDhcpDiscoverPacket(xid, mac6);
+        QVERIFY(discover.size() >= 250);
+        QCOMPARE(static_cast<quint8>(discover.at(0)), quint8(1));
+
+        QByteArray offer(240, '\x00');
+        offer[0] = 2; // BOOTREPLY
+        offer[4] = 0x12; offer[5] = 0x34; offer[6] = 0x56; offer[7] = 0x78;
+        // yiaddr = 192.0.2.120
+        offer[16] = static_cast<char>(192); offer[17] = 0; offer[18] = 2; offer[19] = 120;
+        // Magic cookie
+        offer[236] = 0x63; offer[237] = static_cast<char>(0x82); offer[238] = 0x53; offer[239] = 0x63;
+        // Options: 53=DHCPOFFER(2), 54=192.0.2.1, 1=255.255.255.0, 3=192.0.2.1, 6=192.0.2.88, 51=86400, 255=END
+        offer.append("\x35\x01\x02", 3);
+        offer.append("\x36\x04\xC0\x00\x02\x01", 6);
+        offer.append("\x01\x04\xFF\xFF\xFF\x00", 6);
+        offer.append("\x03\x04\xC0\x00\x02\x01", 6);
+        offer.append("\x06\x04\xC0\x00\x02\x58", 6);
+        offer.append("\x33\x04\x00\x01\x51\x80", 6);
+        offer.append('\xFF');
+
+        DhcpServerOffer parsedOffer;
+        QVERIFY(parseDhcpOfferPacket(offer, xid, &parsedOffer));
+        QCOMPARE(parsedOffer.serverIp, QString("192.0.2.1"));
+        QCOMPARE(parsedOffer.offeredIp, QString("192.0.2.120"));
+        QCOMPARE(parsedOffer.subnetMask, QString("255.255.255.0"));
+        QCOMPARE(parsedOffer.router, QString("192.0.2.1"));
+        QCOMPARE(parsedOffer.dnsServers, QStringList {"192.0.2.88"});
+        QCOMPARE(parsedOffer.leaseTimeSec, quint32(86400));
+
+        // 2. Q-BRIDGE-MIB CAM + VLANs + Routes + CDP
+        auto makeIntVb = [](const QString &oid, qint64 val) {
+            SnmpVarBind vb; vb.oid = oid; vb.value.tag = 0x02; vb.value.intValue = val; return vb;
+        };
+        auto makeStrVb = [](const QString &oid, const QString &s) {
+            SnmpVarBind vb; vb.oid = oid; vb.value.tag = 0x04; vb.value.bytesValue = s.toUtf8(); return vb;
+        };
+        auto makeIpVb = [](const QString &oid, quint8 a, quint8 b, quint8 c, quint8 d) {
+            SnmpVarBind vb; vb.oid = oid; vb.value.tag = 0x40;
+            const char raw[4] = {static_cast<char>(a), static_cast<char>(b), static_cast<char>(c), static_cast<char>(d)};
+            vb.value.bytesValue = QByteArray(raw, 4);
+            return vb;
+        };
+
+        const auto cam = parseSnmpBridgeCamMibs(
+            "192.0.2.2", "core-sw01", {}, {},
+            {makeIntVb("1.3.6.1.2.1.17.1.4.1.2.12", 1012)},
+            {makeStrVb("1.3.6.1.2.1.2.2.1.2.1012", "Gi0/12")},
+            {makeIntVb("1.3.6.1.2.1.17.7.1.2.2.1.2.10.0.17.50.170.187.204", 12)});
+        QCOMPARE(cam.size(), 1);
+        QCOMPARE(cam.first().mac, QString("00:11:32:AA:BB:CC"));
+        QCOMPARE(cam.first().portName, QString("Gi0/12"));
+        QCOMPARE(cam.first().vlanId, 10);
+
+        const auto vlans = parseSnmpVlanMibs(
+            "192.0.2.2", "core-sw01",
+            {makeStrVb("1.3.6.1.2.1.17.7.1.4.3.1.1.10", "Servers"),
+             makeStrVb("1.3.6.1.2.1.17.7.1.4.3.1.1.20", "Workstations")});
+        QCOMPARE(vlans.size(), 2);
+        QCOMPARE(vlans.at(0).name, QString("Servers"));
+
+        const auto routes = parseSnmpRouteMibs(
+            "192.0.2.1", "gateway.lan",
+            {makeIpVb("1.3.6.1.2.1.4.21.1.1.0.0.0.0", 0, 0, 0, 0)},
+            {makeIpVb("1.3.6.1.2.1.4.21.1.11.0.0.0.0", 0, 0, 0, 0)},
+            {makeIpVb("1.3.6.1.2.1.4.21.1.7.0.0.0.0", 203, 0, 113, 1)},
+            {makeIntVb("1.3.6.1.2.1.4.21.1.3.0.0.0.0", 10)});
+        QCOMPARE(routes.size(), 1);
+        QCOMPARE(routes.first().nextHop, QString("203.0.113.1"));
+
+        const auto cdp = parseSnmpCdpMibs(
+            "192.0.2.2", "core-sw01",
+            {makeStrVb("1.3.6.1.4.1.9.9.23.1.2.1.1.6.1012.1", "ap-lobby.lan")},
+            {makeStrVb("1.3.6.1.4.1.9.9.23.1.2.1.1.7.1012.1", "eth0")},
+            {makeStrVb("1.3.6.1.4.1.9.9.23.1.2.1.1.8.1012.1", "Cisco AIR-AP")},
+            {makeStrVb("1.3.6.1.2.1.2.2.1.2.1012", "Gi0/12")});
+        QCOMPARE(cdp.size(), 1);
+        QCOMPARE(cdp.first().localPort, QString("Gi0/12"));
+        QCOMPARE(cdp.first().remoteDeviceId, QString("ap-lobby.lan"));
+
+        // 3. Full Audit JSON + HTML + PDF rendering
+        ReportContext ctx;
+        ctx.range = "192.0.2.0/24";
+        ctx.totalTargets = 254;
+        ctx.provenance.wave1Enabled = true;
+        ctx.provenance.wave2Enabled = true;
+        ctx.wave2.switchCam = cam;
+        ctx.wave2.vlans = vlans;
+        ctx.wave2.routes = routes;
+        ctx.wave2.cdpNeighbors = cdp;
+        ctx.wave2.health.dhcpServers = {parsedOffer};
+
+        HostRecord host;
+        host.ip = "192.0.2.25";
+        host.hostname = "nas-vault.lan";
+        host.mac = "00:11:32:AA:BB:CC";
+        host.online = true;
+        host.switchPortSummary = "core-sw01 Gi0/12 (VLAN 10)";
+
+        const QJsonObject fullJson = buildUnifiedReportJson(ctx, {host}, ExportLevel::Full);
+        QVERIFY(fullJson.value("reportSha256").toString().size() == 64);
+        QCOMPARE(fullJson.value("vlans").toArray().size(), 2);
+        QCOMPARE(fullJson.value("routes").toArray().size(), 1);
+        QCOMPARE(fullJson.value("cdpNeighbors").toArray().size(), 1);
+        QCOMPARE(fullJson.value("switchCam").toArray().size(), 1);
+
+        const QString html = buildAuditReportHtml(ctx, {host});
+        QVERIFY(html.contains("Omalanscan Network Audit Report"));
+        QVERIFY(html.contains("core-sw01"));
+        QVERIFY(html.contains("ap-lobby.lan"));
+
+        QTemporaryDir dir;
+        const QString pdfPath = dir.filePath("wave2-audit.pdf");
+        QString pdfErr;
+        QVERIFY2(exportAuditPdfToFile(html, pdfPath, &pdfErr), qPrintable(pdfErr));
+        QFile pdfFile(pdfPath);
+        QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+        const QByteArray bytes = pdfFile.readAll();
+        QVERIFY(bytes.startsWith("%PDF-"));
+        QVERIFY(bytes.size() > 1500);
     }
 };
 

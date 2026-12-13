@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audit.h"
 #include "dupdetect.h"
 #include "hostmodel.h"
 #include "loopback.h"
@@ -13,6 +14,7 @@
 #include <QVector>
 
 #include <atomic>
+#include <mutex>
 #include <thread>
 
 namespace omalanscan {
@@ -35,6 +37,8 @@ struct ScanConfig {
     bool detectLoopbacks = false;
     bool loopbackSshFallback = false;
     bool collectSnmpInventory = true;
+    bool auditWave1 = false;
+    bool auditWave2 = false;
     QString sshUsername;
     SnmpCredentials snmp;
     QVector<QPair<QString, quint16>> customServicePorts;
@@ -66,6 +70,11 @@ public:
 
     bool isRunning() const { return m_running.load(); }
     bool lastActiveArpAvailable() const { return m_lastActiveArpAvailable.load(); }
+    Wave2InfrastructureAudit lastWave2Audit() const;
+    QVector<Ipv6Neighbor> lastIpv6Neighbors() const;
+    QString lastScanStartedAt() const;
+    QString lastScanCompletedAt() const;
+    qint64 lastScanDurationMs() const { return m_lastScanDurationMs.load(); }
 
     void start(const QVector<quint32> &targets, const ScanConfig &config = ScanConfig());
     void stop();
@@ -86,6 +95,12 @@ private:
     std::atomic<bool> m_running {false};
     std::atomic<bool> m_cancel {false};
     std::atomic<bool> m_lastActiveArpAvailable {false};
+    std::atomic<qint64> m_lastScanDurationMs {0};
+    mutable std::mutex m_resultMutex;
+    Wave2InfrastructureAudit m_lastWave2Audit;
+    QVector<Ipv6Neighbor> m_lastIpv6Neighbors;
+    QString m_lastScanStartedAt;
+    QString m_lastScanCompletedAt;
     std::thread m_coordinator;
 };
 

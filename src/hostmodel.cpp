@@ -137,6 +137,62 @@ QString HostRecord::lldpSummary() const {
     return parts.join(QStringLiteral("; "));
 }
 
+QString HostRecord::tlsSummary() const {
+    if (tlsCerts.isEmpty()) {
+        return {};
+    }
+    QStringList parts;
+    for (const TlsCertInfo &c : tlsCerts) {
+        QString s = QStringLiteral(":%1 %2 CN=%3").arg(c.port).arg(c.tlsProtocol, c.subjectCn);
+        if (c.expired) {
+            s += QStringLiteral(" [EXPIRED]");
+        } else if (c.expiringSoon) {
+            s += QStringLiteral(" [%1d left]").arg(c.daysUntilExpiry);
+        } else if (c.daysUntilExpiry > 0) {
+            s += QStringLiteral(" (%1d)").arg(c.daysUntilExpiry);
+        }
+        if (c.selfSigned) {
+            s += QStringLiteral(" [self-signed]");
+        }
+        parts.append(s);
+    }
+    return parts.join(QStringLiteral("; "));
+}
+
+QString HostRecord::smbSummary() const {
+    if (smbInfo.dialect.isEmpty()) {
+        return {};
+    }
+    return QStringLiteral("%1 (signing %2)")
+        .arg(smbInfo.dialect,
+             smbInfo.signingRequired ? QStringLiteral("required")
+                                     : (smbInfo.signingEnabled ? QStringLiteral("optional") : QStringLiteral("off")));
+}
+
+QString HostRecord::ipv6Summary() const {
+    return ipv6Addresses.join(QStringLiteral(", "));
+}
+
+bool HostRecord::hasAuditWarning() const {
+    if (hasDuplicateIp) {
+        return true;
+    }
+    for (const TlsCertInfo &c : tlsCerts) {
+        if (c.expired || c.expiringSoon || c.legacyTls) {
+            return true;
+        }
+    }
+    if (!smbInfo.dialect.isEmpty() && !smbInfo.signingRequired) {
+        return true;
+    }
+    for (const ServiceInfo &s : services) {
+        if (s.port == 23 || s.port == 21) {
+            return true;
+        }
+    }
+    return false;
+}
+
 HostModel::HostModel(QObject *parent)
     : QAbstractListModel(parent) {}
 
@@ -305,6 +361,16 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return lldpToVariantList(host.lldpNeighbors);
     case LldpSummaryRole:
         return host.lldpSummary();
+    case TlsSummaryRole:
+        return host.tlsSummary();
+    case SmbSummaryRole:
+        return host.smbSummary();
+    case Ipv6SummaryRole:
+        return host.ipv6Summary();
+    case SwitchPortRole:
+        return host.switchPortSummary;
+    case HasAuditWarningRole:
+        return host.hasAuditWarning();
     default:
         return {};
     }
@@ -348,6 +414,11 @@ QHash<int, QByteArray> HostModel::roleNames() const {
         {InterfacesSummaryRole, "interfacesSummary"},
         {LldpNeighborsRole, "lldpNeighbors"},
         {LldpSummaryRole, "lldpSummary"},
+        {TlsSummaryRole, "tlsSummary"},
+        {SmbSummaryRole, "smbSummary"},
+        {Ipv6SummaryRole, "ipv6Summary"},
+        {SwitchPortRole, "switchPort"},
+        {HasAuditWarningRole, "hasAuditWarning"},
     };
 }
 
@@ -413,6 +484,18 @@ void HostModel::upsertHost(const HostRecord &record) {
         }
         if (!record.lldpNeighbors.isEmpty()) {
             existing.lldpNeighbors = record.lldpNeighbors;
+        }
+        if (!record.tlsCerts.isEmpty()) {
+            existing.tlsCerts = record.tlsCerts;
+        }
+        if (!record.smbInfo.dialect.isEmpty()) {
+            existing.smbInfo = record.smbInfo;
+        }
+        if (!record.ipv6Addresses.isEmpty()) {
+            existing.ipv6Addresses = record.ipv6Addresses;
+        }
+        if (!record.switchPortSummary.isEmpty()) {
+            existing.switchPortSummary = record.switchPortSummary;
         }
         const QModelIndex idx = index(row);
         emit dataChanged(idx, idx);
@@ -538,13 +621,21 @@ bool HostFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceP
         && src->data(idx, HostModel::HasLoopbacksRole).toBool()) {
         return true;
     }
+    if ((needle.compare(QStringLiteral("audit"), Qt::CaseInsensitive) == 0
+         || needle.compare(QStringLiteral("risk"), Qt::CaseInsensitive) == 0
+         || needle.compare(QStringLiteral("warning"), Qt::CaseInsensitive) == 0)
+        && src->data(idx, HostModel::HasAuditWarningRole).toBool()) {
+        return true;
+    }
 
     return matches(HostModel::IpRole) || matches(HostModel::HostnameRole)
         || matches(HostModel::MacRole) || matches(HostModel::VendorRole)
         || matches(HostModel::WorkgroupRole) || matches(HostModel::ServiceSummaryRole)
         || matches(HostModel::DuplicateSummaryRole) || matches(HostModel::LoopbackSummaryRole)
         || matches(HostModel::HardwareOsRole) || matches(HostModel::ModelSerialRole)
-        || matches(HostModel::LocationRole) || matches(HostModel::LldpSummaryRole);
+        || matches(HostModel::LocationRole) || matches(HostModel::LldpSummaryRole)
+        || matches(HostModel::TlsSummaryRole) || matches(HostModel::SmbSummaryRole)
+        || matches(HostModel::Ipv6SummaryRole) || matches(HostModel::SwitchPortRole);
 }
 
 QVariantMap HostFilterModel::get(int proxyRow) const {

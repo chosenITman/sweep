@@ -1,8 +1,11 @@
 #include "cli.h"
 
 #include "arp.h"
+#include "audit.h"
+#include "history.h"
 #include "hostmodel.h"
 #include "inventory.h"
+#include "printer.h"
 #include "profiles.h"
 #include "range.h"
 #include "report.h"
@@ -34,7 +37,15 @@ void printUsage() {
         << "Scan options:\n"
         << "  --json                  Output unified JSON report\n"
         << "  --csv                   Output CSV report\n"
+        << "  --pdf <file>            Render full network audit report to a PDF file\n"
+        << "  --print                 Print full network audit report to default printer\n"
+        << "  --printer <name>        Print full network audit report to named CUPS printer\n"
         << "  --level <lvl>           Export detail level: summary, standard, diagnostics, full (default: full)\n"
+        << "  --audit                 Enable both Wave 1 & Wave 2 full network audit modules\n"
+        << "  --audit-wave1           Enable Wave 1 Audit (TLS certs, SSH/SMB banners, UDP DNS/NTP, IPv6, drift)\n"
+        << "  --no-audit-wave1        Disable Wave 1 Audit\n"
+        << "  --audit-wave2           Enable Wave 2 Audit (DHCP rogue check, GW/DNS health, SNMP CAM/VLAN/routes/CDP)\n"
+        << "  --no-audit-wave2        Disable Wave 2 Audit\n"
         << "  --ports <spec>          Custom TCP ports (e.g. \"22, 80, Proxmox:8006\")\n"
         << "  --profile <name>        Load target range and ports from a saved profile\n"
         << "  --no-mdns               Skip mDNS / Bonjour discovery\n"
@@ -174,8 +185,11 @@ int runScan(const QStringList &args, const QString &version) {
     QString targetSpec;
     QString portsSpec;
     QString profileName;
+    QString pdfPath;
+    QString printerName;
     bool asJson = false;
     bool asCsv = false;
+    bool doPrint = false;
     ExportLevel exportLevel = ExportLevel::Full;
     ScanConfig config;
 
@@ -185,6 +199,32 @@ int runScan(const QStringList &args, const QString &version) {
             asJson = true;
         } else if (arg == QStringLiteral("--csv")) {
             asCsv = true;
+        } else if (arg == QStringLiteral("--pdf")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --pdf\n";
+                return 1;
+            }
+            pdfPath = args.at(++i);
+        } else if (arg == QStringLiteral("--print")) {
+            doPrint = true;
+        } else if (arg == QStringLiteral("--printer")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --printer\n";
+                return 1;
+            }
+            doPrint = true;
+            printerName = args.at(++i);
+        } else if (arg == QStringLiteral("--audit")) {
+            config.auditWave1 = true;
+            config.auditWave2 = true;
+        } else if (arg == QStringLiteral("--audit-wave1")) {
+            config.auditWave1 = true;
+        } else if (arg == QStringLiteral("--no-audit-wave1")) {
+            config.auditWave1 = false;
+        } else if (arg == QStringLiteral("--audit-wave2")) {
+            config.auditWave2 = true;
+        } else if (arg == QStringLiteral("--no-audit-wave2")) {
+            config.auditWave2 = false;
         } else if (arg == QStringLiteral("--level")) {
             if (i + 1 >= args.size()) {
                 QTextStream(stderr) << "Missing value for --level\n";
@@ -364,8 +404,65 @@ int runScan(const QStringList &args, const QString &version) {
                      [&loop](bool) { loop.quit(); },
                      Qt::QueuedConnection);
 
+    HistoryStore history;
+    history.load();
+    const QVector<KnownHost> baseline = history.entries();
+
     scanner.start(parsedRange.hosts, config);
     loop.exec();
+
+    auto makeCtx = [&]() {
+        ReportContext ctx;
+        ctx.appVersion = version;
+        ctx.range = targetSpec;
+        ctx.totalTargets = parsedRange.hosts.size();
+        ctx.activeArpAvailable = scanner.lastActiveArpAvailable();
+        ctx.lanContext = collectLanContext(config.arpTablePath);
+        ctx.drift = computeAuditDrift(baseline, model.records());
+        ctx.ipv6Neighbors = scanner.lastIpv6Neighbors();
+        ctx.wave2 = scanner.lastWave2Audit();
+        ctx.provenance.scanStartedAt = scanner.lastScanStartedAt();
+        ctx.provenance.scanCompletedAt = scanner.lastScanCompletedAt();
+        ctx.provenance.scanDurationMs = scanner.lastScanDurationMs();
+        ctx.provenance.wave1Enabled = config.auditWave1;
+        ctx.provenance.wave2Enabled = config.auditWave2;
+        ctx.provenance.duplicateIpEnabled = config.detectDuplicateIps;
+        ctx.provenance.loopbackEnabled = config.detectLoopbacks;
+        ctx.provenance.snmpEnabled = config.snmp.isConfigured();
+        ctx.provenance.snmpVersionLabel = config.snmp.version == SnmpVersion::V3
+            ? QStringLiteral("v3")
+            : (config.snmp.version == SnmpVersion::V2c ? QStringLiteral("v2c") : QStringLiteral("none"));
+        ctx.provenance.portsSpec = portsSpec.isEmpty() ? defaultPortsSpec() : portsSpec;
+        return ctx;
+    };
+
+    if (!pdfPath.isEmpty()) {
+        const ReportContext ctx = makeCtx();
+        QString err;
+        if (!exportAuditPdfToFile(buildAuditReportHtml(ctx, model.records()), pdfPath, &err)) {
+            QTextStream(stderr) << "Error writing PDF: " << err << "\n";
+            return 1;
+        }
+        if (!asJson && !asCsv && !doPrint) {
+            QTextStream(stdout) << "Audit PDF written to " << pdfPath << "\n";
+            return 0;
+        }
+    }
+
+    if (doPrint) {
+        const ReportContext ctx = makeCtx();
+        QString err;
+        if (!printAuditToPrinter(buildAuditReportHtml(ctx, model.records()), printerName, &err)) {
+            QTextStream(stderr) << "Error printing audit report: " << err << "\n";
+            return 1;
+        }
+        if (!asJson && !asCsv) {
+            QTextStream(stdout) << "Audit report sent to printer"
+                                << (printerName.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(printerName))
+                                << "\n";
+            return 0;
+        }
+    }
 
     if (asCsv) {
         QTextStream(stdout) << QString::fromUtf8(buildComprehensiveCsv(model.records(), exportLevel));
@@ -373,12 +470,7 @@ int runScan(const QStringList &args, const QString &version) {
     }
 
     if (asJson) {
-        ReportContext ctx;
-        ctx.appVersion = version;
-        ctx.range = targetSpec;
-        ctx.totalTargets = parsedRange.hosts.size();
-        ctx.activeArpAvailable = scanner.lastActiveArpAvailable();
-        ctx.lanContext = collectLanContext(config.arpTablePath);
+        const ReportContext ctx = makeCtx();
         const QJsonObject root = buildUnifiedReportJson(ctx, model.records(), exportLevel);
         QTextStream(stdout) << QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
         return 0;
