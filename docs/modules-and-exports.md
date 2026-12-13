@@ -1,6 +1,6 @@
-# Scan Modules, SNMP Inventory & Export Reference
+# Scan Modules, Network Audit, SNMP Inventory & Export Reference
 
-This guide documents Omalanscan's diagnostic modules, native SNMPv2c/v3 engine, SIP ALG detector, and 4-level CSV/JSON export formats in detail.
+This guide documents Omalanscan's diagnostic modules, native SNMPv2c/v3 engine, Wave 1 & Wave 2 network audit modules, SIP ALG detector, 4-level CSV/JSON export formats, and printable PDF/CUPS output in detail.
 
 ---
 
@@ -155,6 +155,19 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omala
   "loopbackHostCount": 2,
   "activeArpAvailable": true,
   "snmpInventoryHostCount": 2,
+  "findingCount": 1,
+  "provenance": {
+    "scanStartedAt": "2026-01-15T11:59:55Z",
+    "scanCompletedAt": "2026-01-15T12:00:00Z",
+    "scanDurationMs": 4820,
+    "wave1Audit": true,
+    "wave2Audit": true,
+    "duplicateIpEnabled": true,
+    "loopbackEnabled": true,
+    "snmpEnabled": true,
+    "snmpVersion": "v2c",
+    "portsSpec": "80, 443, 22, 3389, 445, 5900, 21"
+  },
   "sipAlg": {
     "reflectorHost": "203.0.113.10",
     "status": "off"
@@ -233,9 +246,38 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omala
           "remoteChassisId": "74:83:C2:AA:BB:01",
           "remoteSysDesc": "USW-Pro-24"
         }
-      ]
+      ],
+      "tlsCertificates": [],
+      "smb": { "dialect": "SMB 3.1.1", "signingEnabled": true, "signingRequired": true },
+      "ipv6Addresses": ["fe80::7683:c2ff:fe01:203"],
+      "switchPort": "core-sw01.lan:Gi0/24 (VLAN 1)"
     }
   ],
+  "findings": [
+    {
+      "severity": "critical",
+      "category": "duplicate-ip",
+      "hostIp": "192.0.2.42",
+      "title": "Duplicate IP conflict on 192.0.2.42",
+      "detail": "Multiple MAC addresses claimed 192.0.2.42 (active-arp)"
+    }
+  ],
+  "drift": { "addedHosts": [], "missingHosts": [], "changedHosts": [] },
+  "ipv6Neighbors": [
+    { "ipv6": "fe80::7683:c2ff:fe01:203", "mac": "74:83:C2:01:02:03", "interface": "eth0" }
+  ],
+  "infrastructureHealth": {
+    "gatewayIp": "192.0.2.1",
+    "gatewayReachable": true,
+    "gatewayLatencyMs": 1,
+    "dhcpProbeAvailable": true,
+    "dnsResolvers": [{ "serverIp": "192.0.2.88", "reachable": true, "latencyMs": 2 }],
+    "dhcpServers": []
+  },
+  "switchCam": [],
+  "vlans": [],
+  "routes": [],
+  "cdpNeighbors": [],
   "duplicateIps": [
     {
       "ip": "192.0.2.42",
@@ -273,7 +315,8 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omala
       "remoteChassisId": "74:83:C2:AA:BB:01",
       "remoteSysDesc": "USW-Pro-24"
     }
-  ]
+  ],
+  "reportSha256": "<64-hex-char SHA-256 over canonical compact JSON>"
 }
 ```
 

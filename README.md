@@ -105,7 +105,7 @@ For full column definitions, JSON Schema v2 structure, and SNMP OID tables, see 
 
 ## Headless CLI (No Display Required)
 
-Every CLI subcommand runs purely on `QCoreApplication` with zero X11/Wayland requirement — ideal for SSH sessions, cron jobs, pipelines, and AI agents. Commands exit `0` on success or `1` with diagnostics on `stderr`.
+Every CLI subcommand runs with zero X11/Wayland display-server requirement — standard commands run on `QCoreApplication`, while `--pdf` / `--print` / `--printer` automatically use an offscreen `QGuiApplication` (`QT_QPA_PLATFORM=offscreen`) — ideal for SSH sessions, cron jobs, pipelines, and AI agents. Commands exit `0` on success or `1` with diagnostics on `stderr`.
 
 ### Commands
 

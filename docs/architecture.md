@@ -10,11 +10,11 @@ Build a fast, lightweight, keyboard-friendly Linux desktop LAN scanner, network 
 
 Omalanscan follows the standard Omarchy single-binary layout with a flat `src/` directory compiled into a shared `omalanscan_core` static library (used by both the `omalanscan` executable and `omalanscan_tests`):
 
-- **`src/main.cpp`** — Inspects CLI arguments via `isCliInvocation()` before initializing Qt GUI. Dispatches headless commands on `QCoreApplication` (zero X11/Wayland requirement) or launches `QGuiApplication` + Material style, exposing `backend`, `theme`, and `translator` to QML, with `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
-- **`src/cli.{h,cpp}`** — Headless CLI commands (`scan`, `subnets`, `wol`, `--help`, `--version`) supporting `--json`, `--csv`, `--level`, `--ports`, `--profile`, `--no-mdns`, `--no-services`, `--no-names`, Duplicate IP flags, Loopback flags (including SSH fallback), Inventory toggles, SNMPv2c/v3 credentials, and `--arp-table`; exits `0` on success or `1` with diagnostics on `stderr`.
-- **`src/backend.{h,cpp}`** — Primary `QObject` exposed to QML as `backend`. Orchestrates off-thread scans, manages persistent Favorites, History, Profiles, SIP ALG checks, module/SNMP settings, filtered host results, external host actions, and 4-level atomic CSV/JSON exports via `FilePicker`.
+- **`src/main.cpp`** — Inspects CLI arguments via `isCliInvocation()` before initializing Qt GUI. Dispatches headless commands on `QCoreApplication` (or an offscreen `QGuiApplication` with `QT_QPA_PLATFORM=offscreen` when `--pdf`, `--print`, or `--printer` is requested — zero X11/Wayland display server required), or launches `QGuiApplication` + Material style, exposing `backend`, `theme`, and `translator` to QML, with `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
+- **`src/cli.{h,cpp}`** — Headless CLI commands (`scan`, `subnets`, `wol`, `--help`, `--version`) supporting `--json`, `--csv`, `--pdf`, `--print`, `--printer`, `--level`, `--audit`, `--[no-]audit-wave1`, `--[no-]audit-wave2`, `--ports`, `--profile`, `--no-mdns`, `--no-services`, `--no-names`, Duplicate IP flags, Loopback flags (including SSH fallback), Inventory toggles, SNMPv2c/v3 credentials, and `--arp-table`; exits `0` on success or `1` with diagnostics on `stderr`.
+- **`src/backend.{h,cpp}`** — Primary `QObject` exposed to QML as `backend`. Orchestrates off-thread scans, manages persistent Favorites, History, Profiles, SIP ALG checks, module/SNMP/Wave 1 & Wave 2 audit settings, filtered host results, external host actions, 4-level atomic CSV/JSON/PDF exports via `FilePicker`, and CUPS printer discovery/printing.
 - **`src/scanner.{h,cpp}`** — Multi-phase, multi-threaded native C++ scanning engine (`std::thread` + `std::atomic<bool>` cancellation) running strictly off the GUI thread and emitting incremental `hostFound`, `hostUpdated`, `duplicateIpFound`, `loopbacksFound`, `progressChanged`, and `finished` signals.
-- **`src/hostmodel.{h,cpp}`** — `HostModel` (`QAbstractListModel`, sorted ascending by `ipValue` with non-destructive `upsertHost`) and `HostFilterModel` (`QSortFilterProxyModel` supporting `favoritesOnly`, special filter keywords `new`/`duplicate`/`dup`/`conflict`/`loopback`/`lo`, and free-text search across IP, hostname, MAC, vendor, workgroup, services, conflicts, loopbacks, hardware/OS, model/serial, location, and LLDP neighbors).
+- **`src/hostmodel.{h,cpp}`** — `HostModel` (`QAbstractListModel`, sorted ascending by `ipValue` with non-destructive `upsertHost`) and `HostFilterModel` (`QSortFilterProxyModel` supporting `favoritesOnly`, special filter keywords `new`/`duplicate`/`dup`/`conflict`/`loopback`/`lo`/`audit`/`risk`/`warning`, and free-text search across IP, hostname, MAC, vendor, workgroup, services, conflicts, loopbacks, hardware/OS, model/serial, location, LLDP neighbors, TLS certificates, SMB audit, IPv6 addresses, and switch ports).
 - **`src/range.{h,cpp}`** — Parses CIDR (`/32`, `/31` RFC 3021, `<= /30`), full/short dash ranges, comma lists, and single IPs into sorted, deduplicated host-order `quint32` targets (safety cap: 4,096 hosts); auto-detects active non-loopback IPv4 subnets via `QNetworkInterface`.
 - **`src/arp.{h,cpp}`** — Parses Linux `/proc/net/arp` (`ATF_COM` `0x2` completed entries) with injectable path for offline tests and normalizes MACs to uppercase `AA:BB:CC:DD:EE:FF`.
 - **`src/oui.{h,cpp}`** — Streams `/usr/share/hwdata/oui.txt` or `/usr/share/ieee-data/oui.txt` directly from raw bytes into a 24-bit integer-keyed `QHash<quint32, QString>` on the worker thread, with an embedded vendor fallback table.
@@ -50,16 +50,20 @@ Omalanscan follows the standard Omarchy single-binary layout with a flat `src/` 
    - Re-read `/proc/net/arp` to attach MAC addresses and OUI vendors to discovered hosts (and catch local devices that replied to ARP despite filtered probes).
    - Feed the updated ARP snapshot into `DuplicateIpDetector` (catching both multi-row duplicates and live MAC flapping).
    - When Duplicate IP detection and Active ARP are enabled, send raw `AF_PACKET` Ethernet II + ARP `who-has` probes for targets on local subnets (degrading gracefully if `CAP_NET_RAW` is absent).
-4. **Phase 3 — Hostnames, Services, Loopbacks & SNMP Inventory (alive hosts):**
-   - Run a LAN-wide RFC 6762 mDNS / DNS-SD sweep in parallel with per-host enrichment workers.
+4. **Phase 3 — Hostnames, Services, Loopbacks, SNMP Inventory & Wave 1/2 Audits (alive hosts):**
+   - Run a LAN-wide RFC 6762 mDNS / DNS-SD sweep in parallel with Phase 1 reachability so it adds zero latency.
    - Resolve reverse DNS (`getnameinfo`), NetBIOS (`NBSTAT` UDP/137), and direct reverse mDNS PTR queries.
    - Run concurrent non-blocking TCP service probes (default 7 ports or custom port list) and bounded HTTP `<title>` / `Server` banner extraction.
    - If SNMP credentials are configured:
      - Walk switch/router ARP tables (`ipNetToMediaPhysAddress` / `ipNetToPhysicalPhysAddress`) into `DuplicateIpDetector`.
      - If **Inventory** is enabled, collect `SNMPv2-MIB::system`, `ENTITY-MIB` model/serial, `IF-MIB` interfaces/speeds, and `LLDP-MIB` neighbors.
+     - If **Wave 2 Audit** is enabled, walk `Q-BRIDGE-MIB`/`BRIDGE-MIB` switch CAM tables, VLAN tables, `RFC1213-MIB` IPv4 routing tables, and Cisco CDP neighbors.
    - If **Loopback Detection** is enabled, query each alive host via SNMP (`IF-MIB` `ifType == 24` + `IP-ADDR-MIB`), local `QNetworkInterface` inspection, or optional key-based SSH fallback.
+   - If **Wave 1 Audit** is enabled, inspect TLS certificates (`443`, `8443`, `8006`, `9443`, `636`, or services named `HTTPS`/`TLS`), capture SSH/FTP/SMTP banners (`22`, `21`, `25`, `587`), send SMB2 Negotiate probes (`445`), and probe UDP DNS (`53`) and NTP (`123`).
 5. **Streaming Updates & Finalization:**
    - Emit incremental `hostFound`, `hostUpdated`, `duplicateIpFound`, and `loopbacksFound` signals so rows, badges, and progress update live during the scan.
+   - If **Wave 1 Audit** is enabled, query Linux Netlink `RTM_GETNEIGH` for IPv6 neighbors and correlate them to discovered hosts by MAC.
+   - If **Wave 2 Audit** is enabled, probe default gateway/DNS resolver health and RFC 2131 rogue DHCP servers, and attach switch CAM port/VLAN mappings back onto matching endpoint hosts.
    - Re-snapshot `/proc/net/arp` once more at scan end, emit final duplicate IP conflicts with OUI vendors and UTC timestamps, persist newly seen online hosts to `known-hosts.json`, and emit `finished`.
 
 ---
@@ -76,28 +80,28 @@ Triggered via expanded drawer buttons, row clicks, or keyboard shortcuts:
 - **Copy IP (`C`) / Copy MAC:** Copy to clipboard via `QGuiApplication::clipboard()`
 - **Favorites (`S` / `F`):** Pin/unpin devices and filter to Favorites-only
 - **Profiles & Custom Ports (`P`):** Modal dialog to save, select, or delete named scan profiles and custom port lists
-- **Scan Modules & SNMP (`M`):** Modal dialog to toggle Duplicate IP, Active ARP, ICMP broadcast, Loopback detection, SSH fallback, SNMP Inventory, and SNMPv2c/v3 credentials — with inline contextual help captions under every setting
-- **4-Level `Export ▾` Menu (`Ctrl+E` / `Ctrl+J`):** Opens the native `xdg-desktop-portal` Save dialog and writes atomically via `QSaveFile` (`setDirectWriteFallback(false)`)
+- **Scan Modules & SNMP (`M`):** Scrollable modal dialog to toggle Duplicate IP, Active ARP, ICMP broadcast, Loopback detection, SSH fallback, SNMP Inventory, Wave 1 Audit, Wave 2 Audit, and SNMPv2c/v3 credentials — with inline contextual help captions under every setting
+- **`Export ▾` Menu & Direct Printing (`Ctrl+E` / `Ctrl+J` / `Ctrl+Shift+P` / `Ctrl+P`):** Opens the native `xdg-desktop-portal` Save dialog for Levels 1–4 CSV/JSON and `5. Audit Report (.pdf)` (all written atomically via `QSaveFile`), or opens `Print Audit Report…` to print directly to any CUPS printer
 
 Responsive layout invariants:
 - `showMacColumn` displays at width `>= 860px`, `showVendorColumn` at `>= 660px`; when hidden in narrow tiled layouts, MAC and Vendor appear inside the expanded drawer.
 - All table cells enforce `Layout.minimumWidth: 0`, `clip: true`, and `elide: Text.ElideRight`.
-- Status bar displays scan state, `NEW` count, clickable `N duplicate IP(s)` filter pill, and `? Shortcuts`.
+- Status bar displays scan state, `NEW` count, clickable `N audit findings` and `N duplicate IP(s)` filter pills, and `? Shortcuts`.
 
 ---
 
 ## Headless CLI Specification (`src/cli.{h,cpp}`)
 
-Dispatched in `src/main.cpp` via `isCliInvocation(argc, argv)` before constructing `QGuiApplication`, so all CLI commands run purely on `QCoreApplication` with zero display-server dependency (`DISPLAY` and `WAYLAND_DISPLAY` unset). Exit code is `0` on success and `1` on error (`stderr`).
+Dispatched in `src/main.cpp` via `isCliInvocation(argc, argv)` before constructing a desktop window, so standard CLI commands run purely on `QCoreApplication` and `--pdf`/`--print`/`--printer` run on an offscreen `QGuiApplication` (`QT_QPA_PLATFORM=offscreen`) — all with zero display-server dependency (`DISPLAY` and `WAYLAND_DISPLAY` unset). Exit code is `0` on success and `1` on error (`stderr`).
 
 - **GUI entrypoints:** `omalanscan`, `omalanscan open`, `omalanscan --demo`
 - **Info commands:** `omalanscan --help` / `-h` / `help`, `omalanscan --version` / `-v`
 - **`omalanscan subnets [--json]`:** Lists active non-loopback IPv4 subnets (`interface`, `cidr`, `address`, `prefixLength`).
 - **`omalanscan scan [range] [options]`:**
   - Positional `[range]` optional (falls back to `--profile` range, then first auto-detected local subnet).
-  - Output formats: formatted table (default), `--csv`, or `--json` (Schema v2), all controlled by `--level <summary|standard|diagnostics|full>` (also accepts `1`–`4` or `audit`; default `full`).
+  - Output formats: formatted table (default), `--csv`, `--json` (Schema v2), `--pdf <file>`, and `--print` / `--printer <name>`, with CSV/JSON detail controlled by `--level <summary|standard|diagnostics|full>` (also accepts `1`–`4` or `audit`; default `full`).
   - Targeting & probing: `--ports <spec>`, `--profile <name>`, `--no-mdns`, `--no-services`, `--no-names`, `--arp-table <path>`.
-  - Modules & SNMP: `--[no-]duplicate-ip`, `--[no-]active-arp`, `--icmp-broadcast`, `--[no-]loopback`, `--loopback-ssh`, `--ssh-user <user>`, `--[no-]inventory`, `--snmp-community <str>`, `--snmp-version <2c|3>`, `--snmp-user <user>`, `--snmp-auth-proto <SHA|SHA256|MD5>`, `--snmp-auth-pass <pw>`, `--snmp-port <port>`.
+  - Modules, Audit & SNMP: `--audit`, `--[no-]audit-wave1`, `--[no-]audit-wave2`, `--[no-]duplicate-ip`, `--[no-]active-arp`, `--icmp-broadcast`, `--[no-]loopback`, `--loopback-ssh`, `--ssh-user <user>`, `--[no-]inventory`, `--snmp-community <str>`, `--snmp-version <2c|3>`, `--snmp-user <user>`, `--snmp-auth-proto <SHA|SHA256|MD5>`, `--snmp-auth-pass <pw>`, `--snmp-port <port>`.
 - **`omalanscan wol <mac> [--broadcast <ip>] [--port <n>] [--json]`:** Sends a 102-byte Wake-on-LAN magic packet (defaults: `255.255.255.255:9`).
 
 See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, Schema v2 JSON structure, and SNMP OID tables.
@@ -120,13 +124,14 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 
 ## Testing Strategy (`tests/omalanscan_tests.cpp`)
 
-All 31 offscreen tests run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and never touch the user's real LAN:
+All 33 offscreen tests run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and never touch the user's real LAN:
 
 - **Core primitives:** Range parser, `/proc/net/arp` parser, OUI lookup, NetBIOS `NBSTAT` codec, mDNS/DNS-SD wire parser, Wake-on-LAN 102-byte packet builder, SIP ALG payload builder/evaluator.
 - **Persistence & profiles:** Atomic Favorites store, History/`NEW` baseline store, custom port list parser, Scan Profile store.
 - **Diagnostic & SNMP modules:** ASN.1 BER & OID encode/decode, SNMPv2c/v3 packet builder & response parser, RFC 3414 MD5/SHA/SHA256 key localization, Duplicate IP detector (multi-row passive ARP, live MAC flapping, 42-byte Ethernet/ARP frame build/parse, SNMP ARP table parsing), Loopback detector (SNMP IF-MIB/IP-ADDR-MIB join, `ip addr`/`ifconfig` parser, WMI parser), SNMP Inventory (`SNMPv2-MIB`, `ENTITY-MIB`, `IF-MIB`, `LLDP-MIB`), and local LAN context (`/proc/net/route`, `/etc/resolv.conf`).
-- **4-Level Export & CLI:** Level 1–4 CSV & Schema v2 JSON serialization, RFC 4180 escaping, atomic file write via injectable fake `FilePicker`, and headless CLI flag parsing.
-- **Real QML window test:** Loads `qrc:/Main.qml` with real `Theme`, `Translator`, and fixture `Backend`; exercises filtering (`new`, `duplicate`, `loopback`), drawer expansion, Profiles & Modules dialogs, Export menu, shortcuts overlay, and fails on any QML warning.
+- **Wave 1 & Wave 2 Audit & PDF:** SMB2 Negotiate codec, NTP stratum parser, Netlink IPv6 neighbor parsing, baseline drift & risk `findings[]` evaluation, RFC 2131 DHCP Offer parsing, SNMP Bridge/Q-Bridge CAM, VLANs, routing tables, Cisco CDP, and HTML/PDF report rendering.
+- **4-Level Export & CLI:** Level 1–4 CSV & Schema v2 JSON serialization (with `reportSha256`), RFC 4180 escaping, atomic file write via injectable fake `FilePicker`, and headless CLI flag parsing.
+- **Real QML window test:** Loads `qrc:/Main.qml` with real `Theme`, `Translator`, and fixture `Backend`; exercises filtering (`new`, `duplicate`, `loopback`, `audit`), drawer expansion, Profiles & Modules dialogs, Export menu, Print dialog, shortcuts overlay, and fails on any QML warning.
 
 ---
 
@@ -151,15 +156,15 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/audit.{h,cpp}` | `TlsCertInfo`, `SmbAuditInfo`, `Ipv6Neighbor`, `AuditDriftSummary`, `AuditFinding`, `DhcpServerOffer`, `InfrastructureHealth`, `SwitchCamEntry`, `SwitchVlanInfo`, `SnmpRouteEntry`, `CdpNeighbor`, `Wave2InfrastructureAudit`, `AuditProvenance`, `probeTlsCertificate`, `buildSmb2NegotiateRequest`, `parseSmb2NegotiateResponse`, `probeDhcpServers`, `parseSnmpBridgeCamMibs`, `evaluateAuditFindings` | Wave 1 (security posture, drift, IPv6, findings) & Wave 2 (DHCP rogue check, GW/DNS health, SNMP CAM/VLAN/route/CDP) native audit modules. |
 | `src/printer.{h,cpp}` | `availablePrinters`, `defaultPrinterName`, `exportAuditPdfToFile`, `printAuditToPrinter` | Native atomic PDF renderer (`QPdfWriter` + `QSaveFile`) and CUPS printer output (`QPrinter` / `QPrinterInfo`). |
 | `src/report.{h,cpp}` | `ExportLevel`, `parseExportLevel`, `ReportContext`, `escapeCsvField`, `buildComprehensiveCsv`, `buildUnifiedReportJson`, `buildAuditReportHtml` | Shared 4-level report serializer (`Summary`, `Standard`, `Diagnostics`, `Full`) + print-ready HTML executive audit renderer for GUI, PDF, Printer, and CLI. |
-| `src/scanner.{h,cpp}` | `ScanConfig`, `defaultServicePorts`, `probeTcpServices`, `extractHttpSummary`, `Scanner` | Multi-phase, off-GUI-thread worker pool orchestrating discovery, ARP/OUI, mDNS/DNS/NetBIOS, TCP services, Duplicate IP, Loopback, and SNMP inventory. |
+| `src/scanner.{h,cpp}` | `ScanConfig`, `defaultServicePorts`, `probeTcpServices`, `extractHttpSummary`, `Scanner` | Multi-phase, off-GUI-thread worker pool orchestrating discovery, ARP/OUI, mDNS/DNS/NetBIOS, TCP services, Duplicate IP, Loopback, SNMP inventory, and Wave 1/2 audits. |
 | `src/favorites.{h,cpp}` | `FavoriteHost`, `FavoritesStore` | Atomic IPv4-keyed Favorites in `~/.local/share/omalanscan/favorites.json` with offline seeding for Wake-on-LAN. |
 | `src/history.{h,cpp}` | `KnownHost`, `HistoryStore` | Atomic known-host baseline in `~/.local/share/omalanscan/known-hosts.json` powering the `NEW` badge. |
 | `src/profiles.{h,cpp}` | `ScanProfile`, `PortListParseResult`, `defaultPortsSpec`, `parsePortList`, `ProfileStore` | Custom TCP port list parser (`1..65535`) and named scan profile persistence in `~/.local/share/omalanscan/profiles.json`. |
-| `src/cli.{h,cpp}` | `isCliInvocation`, `runCli` | Zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`, `--help`, `--version`). |
-| `src/hostmodel.{h,cpp}` | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | Live-updating sorted host list model + multi-field and keyword proxy filter. |
+| `src/cli.{h,cpp}` | `isCliInvocation`, `runCli` | Zero-display CLI (`scan`, `subnets`, `wol`, `--help`, `--version`) on `QCoreApplication` (and offscreen `QGuiApplication` for `--pdf`/`--print`). |
+| `src/hostmodel.{h,cpp}` | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | Live-updating sorted host list model + multi-field and keyword proxy filter (`new`, `duplicate`, `loopback`, `audit`). |
 | `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` | `FilePicker`, `PortalFilePicker` | Native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus dialog with test fake support. |
-| `src/backend.{h,cpp}` | `Backend` | QML facade for scans, modules/SNMP, SIP ALG, favorites, profiles, host actions, demo fixtures, and 4-level CSV/JSON export. |
-| `src/Main.qml` | Single-window Omarchy Material UI | Top scan bar, `Export ▾` menu, filter bar, SIP ALG bar, expandable host drawers, `Profiles` & `Modules` dialogs, status bar, and `?` shortcuts overlay. |
+| `src/backend.{h,cpp}` | `Backend` | QML facade for scans, modules/SNMP, Wave 1/2 audit, SIP ALG, favorites, profiles, host actions, demo fixtures, 4-level CSV/JSON/PDF export, and CUPS printing. |
+| `src/Main.qml` | Single-window Omarchy Material UI | Top scan bar, `Export ▾` menu, filter bar, SIP ALG bar, expandable host drawers, `Profiles`, `Modules`, and `Print` dialogs, status bar (`NEW`, findings & duplicate IP pills), and `?` shortcuts overlay. |
 
 ---
 
