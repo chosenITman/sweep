@@ -77,6 +77,8 @@ ApplicationWindow {
             return qsTr("Loaded profile %1").arg(backend.noticeArg)
         if (backend.noticeKind === "profileDeleted")
             return qsTr("Deleted profile %1").arg(backend.noticeArg)
+        if (backend.noticeKind === "baselineReset")
+            return qsTr("Baseline cleared for this network")
         return qsTr("Ready")
     }
 
@@ -1549,6 +1551,44 @@ ApplicationWindow {
                     color: win.mutedColor
                     font.pixelSize: 11
                     text: qsTr("Checks gateway & DNS health, probes for rogue DHCP servers, and walks SNMP switch CAM (port-to-MAC), VLANs, routing tables, and CDP neighbors.")
+                }
+
+                CheckBox {
+                    objectName: "freshScanCheckBox"
+                    text: qsTr("Fresh scan (ignore saved baseline)")
+                    checked: backend.freshScan
+                    onToggled: backend.freshScan = checked
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: win.mutedColor
+                    font.pixelSize: 11
+                    text: qsTr("Baselines are automatically scoped per network (gateway MAC + subnet). Enable fresh scan for a clean report with no drift alerts.")
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        color: win.mutedColor
+                        font.pixelSize: 11
+                        text: backend.currentBaselineCount > 0
+                            ? qsTr("Saved baseline for this network: %Ln hosts", "", backend.currentBaselineCount)
+                            : qsTr("No saved baseline for this network")
+                    }
+
+                    Button {
+                        objectName: "resetBaselineButton"
+                        text: qsTr("Reset baseline")
+                        enabled: backend.currentBaselineCount > 0
+                        flat: true
+                        Material.roundedScale: theme.radius
+                        onClicked: backend.resetCurrentBaseline()
+                    }
                 }
 
                 Label {

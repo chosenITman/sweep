@@ -6,6 +6,7 @@
 
 #include <QByteArray>
 #include <QMetaType>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -200,8 +201,10 @@ QVector<Ipv6Neighbor> parseIpv6NeighborLines(const QString &text);
 QVector<Ipv6Neighbor> readSystemIpv6Neighbors();
 
 // Wave 1: Compute baseline drift against HistoryStore known hosts.
+// When scannedTargetIps is non-empty, only baseline hosts within that set can be flagged missing.
 AuditDriftSummary computeAuditDrift(const QVector<KnownHost> &baseline,
-                                    const QVector<HostRecord> &currentHosts);
+                                    const QVector<HostRecord> &currentHosts,
+                                    const QSet<QString> &scannedTargetIps = {});
 
 // Wave 2: Pure RFC 2131 DHCPDISCOVER builder & DHCPOFFER parser + broadcast probe.
 QByteArray buildDhcpDiscoverPacket(quint32 xid, const QByteArray &clientMac6);

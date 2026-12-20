@@ -60,8 +60,16 @@ Backend::Backend(sweep::FilePicker *filePicker,
     connect(&m_scanner, &sweep::Scanner::finished, this,
             [this](bool cancelled) {
                 if (!cancelled) {
-                    m_lastDrift = sweep::computeAuditDrift(m_history.entries(), m_hostModel.records());
-                    m_history.recordScanResults(m_hostModel.records());
+                    if (m_freshScan) {
+                        m_lastDrift = {};
+                    } else {
+                        m_lastDrift = sweep::computeAuditDrift(
+                            m_history.baselineEntries(),
+                            m_hostModel.records(),
+                            m_lastTargetIps);
+                        m_history.recordScanResults(m_hostModel.records(), nullptr, m_activeNetworkKey);
+                        emit baselineChanged();
+                    }
                 }
                 m_scanning = false;
                 emit scanningChanged();
@@ -197,6 +205,48 @@ void Backend::setAuditWave2(bool enabled) {
     emit moduleConfigChanged();
 }
 
+void Backend::setFreshScan(bool enabled) {
+    if (m_freshScan == enabled) {
+        return;
+    }
+    m_freshScan = enabled;
+    emit moduleConfigChanged();
+}
+
+QString Backend::resolveNetworkKeyForTarget() const {
+    return sweep::resolveCurrentNetworkKey(m_targetRange, m_scanConfig.arpTablePath);
+}
+
+int Backend::currentBaselineCount() const {
+    return m_history.countForNetwork(resolveNetworkKeyForTarget());
+}
+
+void Backend::resetCurrentBaseline() {
+    QString err;
+    if (!m_history.clearNetwork(resolveNetworkKeyForTarget(), &err)) {
+        setLastError(err);
+        return;
+    }
+    m_lastDrift = {};
+    setLastError({});
+    emit baselineChanged();
+    emit aliveCountChanged();
+    setNotice(QStringLiteral("baselineReset"));
+}
+
+void Backend::resetAllBaselines() {
+    QString err;
+    if (!m_history.clearAll(&err)) {
+        setLastError(err);
+        return;
+    }
+    m_lastDrift = {};
+    setLastError({});
+    emit baselineChanged();
+    emit aliveCountChanged();
+    setNotice(QStringLiteral("baselineReset"));
+}
+
 void Backend::setSshUsername(const QString &user) {
     const QString trimmed = user.trimmed();
     if (m_scanConfig.sshUsername == trimmed) {
@@ -277,6 +327,7 @@ void Backend::setTargetRange(const QString &range) {
     }
     m_targetRange = range;
     emit targetRangeChanged();
+    emit baselineChanged();
 }
 
 void Backend::setCustomPorts(const QString &ports) {
@@ -446,7 +497,14 @@ void Backend::startScan() {
 
     setLastError({});
     setNotice({});
-    m_history.beginScan();
+    m_lastDrift = {};
+    m_activeNetworkKey = resolveNetworkKeyForTarget();
+    m_lastTargetIps.clear();
+    m_lastTargetIps.reserve(parsed.hosts.size());
+    for (const quint32 ipVal : parsed.hosts) {
+        m_lastTargetIps.insert(sweep::ipv4ToString(ipVal));
+    }
+    m_history.beginScan(m_activeNetworkKey, m_freshScan);
     m_hostModel.clear();
     seedOfflineFavorites();
     m_scannedCount = 0;

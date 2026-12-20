@@ -46,6 +46,8 @@ void printUsage() {
         << "  --no-audit-wave1        Disable Wave 1 Audit\n"
         << "  --audit-wave2           Enable Wave 2 Audit (DHCP rogue check, GW/DNS health, SNMP CAM/VLAN/routes/CDP)\n"
         << "  --no-audit-wave2        Disable Wave 2 Audit\n"
+        << "  --fresh                 Ignore saved per-network baseline (no drift alerts; does not update baseline)\n"
+        << "  --reset-baseline        Clear saved baseline for the current network before scanning\n"
         << "  --ports <spec>          Custom TCP ports (e.g. \"22, 80, Proxmox:8006\")\n"
         << "  --profile <name>        Load target range and ports from a saved profile\n"
         << "  --no-mdns               Skip mDNS / Bonjour discovery\n"
@@ -190,6 +192,8 @@ int runScan(const QStringList &args, const QString &version) {
     bool asJson = false;
     bool asCsv = false;
     bool doPrint = false;
+    bool freshScan = false;
+    bool resetBaseline = false;
     ExportLevel exportLevel = ExportLevel::Full;
     ScanConfig config;
 
@@ -225,6 +229,10 @@ int runScan(const QStringList &args, const QString &version) {
             config.auditWave2 = true;
         } else if (arg == QStringLiteral("--no-audit-wave2")) {
             config.auditWave2 = false;
+        } else if (arg == QStringLiteral("--fresh")) {
+            freshScan = true;
+        } else if (arg == QStringLiteral("--reset-baseline")) {
+            resetBaseline = true;
         } else if (arg == QStringLiteral("--level")) {
             if (i + 1 >= args.size()) {
                 QTextStream(stderr) << "Missing value for --level\n";
@@ -406,10 +414,26 @@ int runScan(const QStringList &args, const QString &version) {
 
     HistoryStore history;
     history.load();
-    const QVector<KnownHost> baseline = history.entries();
+    const QString networkKey = resolveCurrentNetworkKey(targetSpec, config.arpTablePath);
+    if (resetBaseline) {
+        history.clearNetwork(networkKey);
+    }
+    const QVector<KnownHost> baseline = freshScan
+        ? QVector<KnownHost>{}
+        : history.entriesForNetwork(networkKey);
+
+    QSet<QString> targetIps;
+    targetIps.reserve(parsedRange.hosts.size());
+    for (const quint32 ipVal : parsedRange.hosts) {
+        targetIps.insert(ipv4ToString(ipVal));
+    }
 
     scanner.start(parsedRange.hosts, config);
     loop.exec();
+
+    if (!freshScan) {
+        history.recordScanResults(model.records(), nullptr, networkKey);
+    }
 
     auto makeCtx = [&]() {
         ReportContext ctx;
@@ -418,7 +442,7 @@ int runScan(const QStringList &args, const QString &version) {
         ctx.totalTargets = parsedRange.hosts.size();
         ctx.activeArpAvailable = scanner.lastActiveArpAvailable();
         ctx.lanContext = collectLanContext(config.arpTablePath);
-        ctx.drift = computeAuditDrift(baseline, model.records());
+        ctx.drift = freshScan ? AuditDriftSummary{} : computeAuditDrift(baseline, model.records(), targetIps);
         ctx.ipv6Neighbors = scanner.lastIpv6Neighbors();
         ctx.wave2 = scanner.lastWave2Audit();
         ctx.provenance.scanStartedAt = scanner.lastScanStartedAt();

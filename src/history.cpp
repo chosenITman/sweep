@@ -1,13 +1,59 @@
 #include "history.h"
 
 #include "arp.h"
+#include "inventory.h"
 #include "jsonstore.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QJsonObject>
 #include <QStandardPaths>
 
 namespace sweep {
+
+QString buildNetworkKey(const QString &targetSpec,
+                        const QString &gatewayMac,
+                        const QString &gatewayIp) {
+    const QString normTarget = targetSpec.simplified();
+    if (normTarget.isEmpty()) {
+        return {};
+    }
+    const QString normMac = normalizeMac(gatewayMac);
+    if (!normMac.isEmpty()) {
+        return QStringLiteral("gw:%1|%2").arg(normMac, normTarget);
+    }
+    const QString normGwIp = gatewayIp.trimmed();
+    if (!normGwIp.isEmpty()) {
+        return QStringLiteral("gwip:%1|%2").arg(normGwIp, normTarget);
+    }
+    return QStringLiteral("range:%1").arg(normTarget);
+}
+
+QString resolveCurrentNetworkKey(const QString &targetSpec,
+                                 const QString &arpTablePath,
+                                 const QString &routePath) {
+    QString gatewayIp;
+    QString defaultIface;
+    QFile routeFile(routePath);
+    if (routeFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        parseDefaultGatewayFromRouteTable(QString::fromUtf8(routeFile.readAll()),
+                                          &gatewayIp,
+                                          &defaultIface);
+    }
+
+    QString gatewayMac;
+    if (!gatewayIp.isEmpty()) {
+        const auto arpEntries = readAllSystemArpEntries(arpTablePath);
+        for (const auto &entry : arpEntries) {
+            if (entry.ip == gatewayIp && !entry.mac.isEmpty()) {
+                gatewayMac = normalizeMac(entry.mac);
+                break;
+            }
+        }
+    }
+
+    return buildNetworkKey(targetSpec, gatewayMac, gatewayIp);
+}
 
 QString HistoryStore::defaultStoragePath() {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -17,10 +63,13 @@ QString HistoryStore::defaultStoragePath() {
 HistoryStore::HistoryStore(QString storagePath)
     : m_path(storagePath.isEmpty() ? defaultStoragePath() : std::move(storagePath)) {}
 
-int HistoryStore::findIndex(const QString &ip, const QString &mac) const {
+int HistoryStore::findIndex(const QString &ip, const QString &mac, const QString &networkKey) const {
     const QString normMac = normalizeMac(mac);
     for (int i = 0; i < m_entries.size(); ++i) {
         const KnownHost &entry = m_entries.at(i);
+        if (entry.networkKey != networkKey) {
+            continue;
+        }
         if (!ip.isEmpty() && entry.ip == ip) {
             return i;
         }
@@ -29,6 +78,26 @@ int HistoryStore::findIndex(const QString &ip, const QString &mac) const {
         }
     }
     return -1;
+}
+
+QVector<KnownHost> HistoryStore::entriesForNetwork(const QString &networkKey) const {
+    QVector<KnownHost> out;
+    for (const KnownHost &entry : m_entries) {
+        if (entry.networkKey == networkKey) {
+            out.append(entry);
+        }
+    }
+    return out;
+}
+
+int HistoryStore::countForNetwork(const QString &networkKey) const {
+    int n = 0;
+    for (const KnownHost &entry : m_entries) {
+        if (entry.networkKey == networkKey) {
+            ++n;
+        }
+    }
+    return n;
 }
 
 bool HistoryStore::load() {
@@ -50,6 +119,7 @@ bool HistoryStore::load() {
         item.vendor = obj.value(QStringLiteral("vendor")).toString().trimmed();
         item.firstSeenIso = obj.value(QStringLiteral("firstSeen")).toString().trimmed();
         item.lastSeenIso = obj.value(QStringLiteral("lastSeen")).toString().trimmed();
+        item.networkKey = obj.value(QStringLiteral("network")).toString().trimmed();
         if (!item.ip.isEmpty() || !item.mac.isEmpty()) {
             m_entries.append(item);
         }
@@ -67,17 +137,30 @@ bool HistoryStore::save(QString *errorOut) const {
         obj.insert(QStringLiteral("vendor"), entry.vendor);
         obj.insert(QStringLiteral("firstSeen"), entry.firstSeenIso);
         obj.insert(QStringLiteral("lastSeen"), entry.lastSeenIso);
+        if (!entry.networkKey.isEmpty()) {
+            obj.insert(QStringLiteral("network"), entry.networkKey);
+        }
         array.append(obj);
     }
     return saveJsonArrayFile(m_path, array, errorOut);
 }
 
-void HistoryStore::beginScan() {
+void HistoryStore::beginScan(const QString &networkKey, bool fresh) {
+    m_activeNetworkKey = networkKey;
+    m_freshScan = fresh;
     m_baselineIps.clear();
     m_baselineMacs.clear();
-    m_baselineActive = !m_entries.isEmpty();
+    m_baselineEntries.clear();
 
-    for (const KnownHost &entry : m_entries) {
+    if (fresh) {
+        m_baselineActive = false;
+        return;
+    }
+
+    m_baselineEntries = entriesForNetwork(networkKey);
+    m_baselineActive = !m_baselineEntries.isEmpty();
+
+    for (const KnownHost &entry : m_baselineEntries) {
         if (!entry.ip.isEmpty()) {
             m_baselineIps.insert(entry.ip);
         }
@@ -101,7 +184,10 @@ bool HistoryStore::isNewHost(const QString &ip, const QString &mac) const {
     return true;
 }
 
-bool HistoryStore::recordScanResults(const QVector<HostRecord> &records, QString *errorOut) {
+bool HistoryStore::recordScanResults(const QVector<HostRecord> &records,
+                                     QString *errorOut,
+                                     const QString &networkKeyOverride) {
+    const QString effectiveKey = networkKeyOverride.isEmpty() ? m_activeNetworkKey : networkKeyOverride;
     const QString now = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     bool changed = false;
 
@@ -110,7 +196,7 @@ bool HistoryStore::recordScanResults(const QVector<HostRecord> &records, QString
             continue;
         }
         const QString normMac = normalizeMac(rec.mac);
-        const int idx = findIndex(rec.ip, normMac);
+        const int idx = findIndex(rec.ip, normMac, effectiveKey);
         if (idx >= 0) {
             KnownHost &existing = m_entries[idx];
             existing.ip = rec.ip;
@@ -133,6 +219,7 @@ bool HistoryStore::recordScanResults(const QVector<HostRecord> &records, QString
             added.vendor = rec.vendor;
             added.firstSeenIso = now;
             added.lastSeenIso = now;
+            added.networkKey = effectiveKey;
             m_entries.append(added);
             changed = true;
         }
@@ -141,6 +228,42 @@ bool HistoryStore::recordScanResults(const QVector<HostRecord> &records, QString
     if (!changed) {
         return true;
     }
+    return save(errorOut);
+}
+
+bool HistoryStore::clearNetwork(const QString &networkKey, QString *errorOut) {
+    QVector<KnownHost> kept;
+    kept.reserve(m_entries.size());
+    bool removed = false;
+    for (const KnownHost &entry : m_entries) {
+        if (entry.networkKey == networkKey) {
+            removed = true;
+        } else {
+            kept.append(entry);
+        }
+    }
+    if (m_activeNetworkKey == networkKey) {
+        m_baselineActive = false;
+        m_baselineEntries.clear();
+        m_baselineIps.clear();
+        m_baselineMacs.clear();
+    }
+    if (!removed) {
+        return true;
+    }
+    m_entries = std::move(kept);
+    return save(errorOut);
+}
+
+bool HistoryStore::clearAll(QString *errorOut) {
+    m_baselineActive = false;
+    m_baselineEntries.clear();
+    m_baselineIps.clear();
+    m_baselineMacs.clear();
+    if (m_entries.isEmpty()) {
+        return true;
+    }
+    m_entries.clear();
     return save(errorOut);
 }
 

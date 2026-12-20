@@ -597,7 +597,8 @@ QVector<Ipv6Neighbor> readSystemIpv6Neighbors() {
 }
 
 AuditDriftSummary computeAuditDrift(const QVector<KnownHost> &baseline,
-                                    const QVector<HostRecord> &currentHosts) {
+                                    const QVector<HostRecord> &currentHosts,
+                                    const QSet<QString> &scannedTargetIps) {
     AuditDriftSummary drift;
     if (baseline.isEmpty()) {
         return drift;
@@ -645,11 +646,15 @@ AuditDriftSummary computeAuditDrift(const QVector<KnownHost> &baseline,
     }
 
     for (const KnownHost &k : baseline) {
-        if (!k.ip.isEmpty() && !seenOnlineIps.contains(k.ip)) {
-            drift.missingHosts.append(DriftChange {
-                k.ip, k.hostname, QStringLiteral("missing"), k.mac, {}
-            });
+        if (k.ip.isEmpty() || seenOnlineIps.contains(k.ip)) {
+            continue;
         }
+        if (!scannedTargetIps.isEmpty() && !scannedTargetIps.contains(k.ip)) {
+            continue;
+        }
+        drift.missingHosts.append(DriftChange {
+            k.ip, k.hostname, QStringLiteral("missing"), k.mac, {}
+        });
     }
     return drift;
 }

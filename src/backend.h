@@ -51,6 +51,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool collectSnmpInventory READ collectSnmpInventory WRITE setCollectSnmpInventory NOTIFY moduleConfigChanged)
     Q_PROPERTY(bool auditWave1 READ auditWave1 WRITE setAuditWave1 NOTIFY moduleConfigChanged)
     Q_PROPERTY(bool auditWave2 READ auditWave2 WRITE setAuditWave2 NOTIFY moduleConfigChanged)
+    Q_PROPERTY(bool freshScan READ freshScan WRITE setFreshScan NOTIFY moduleConfigChanged)
+    Q_PROPERTY(int currentBaselineCount READ currentBaselineCount NOTIFY baselineChanged)
     Q_PROPERTY(QStringList availablePrinters READ availablePrinters NOTIFY printersChanged)
     Q_PROPERTY(QString defaultPrinter READ defaultPrinter NOTIFY printersChanged)
     Q_PROPERTY(QString sshUsername READ sshUsername WRITE setSshUsername NOTIFY moduleConfigChanged)
@@ -123,6 +125,9 @@ public:
     void setAuditWave1(bool enabled);
     bool auditWave2() const { return m_scanConfig.auditWave2; }
     void setAuditWave2(bool enabled);
+    bool freshScan() const { return m_freshScan; }
+    void setFreshScan(bool enabled);
+    int currentBaselineCount() const;
     QStringList availablePrinters() const { return m_availablePrinters; }
     QString defaultPrinter() const { return m_defaultPrinter; }
     QString sshUsername() const { return m_scanConfig.sshUsername; }
@@ -164,6 +169,8 @@ public:
     Q_INVOKABLE void refreshPrinters();
     Q_INVOKABLE bool printAuditReport(const QString &printerName = {});
     Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
+    Q_INVOKABLE void resetCurrentBaseline();
+    Q_INVOKABLE void resetAllBaselines();
 
     // Populates the model directly for offline tests and --demo visual captures.
     void loadFixtureHosts(const QVector<sweep::HostRecord> &records);
@@ -187,9 +194,11 @@ signals:
     void sipReflectorHostChanged();
     void sipAlgStateChanged();
     void moduleConfigChanged();
+    void baselineChanged();
     void printersChanged();
 
 private:
+    QString resolveNetworkKeyForTarget() const;
     sweep::ReportContext buildReportContext() const;
     void seedOfflineFavorites();
     void ingestDiscoveredHost(sweep::HostRecord record);
@@ -215,6 +224,9 @@ private:
     sweep::Wave2InfrastructureAudit m_demoWave2;
     QVector<sweep::Ipv6Neighbor> m_demoIpv6;
     bool m_demoMode = false;
+    bool m_freshScan = false;
+    QString m_activeNetworkKey;
+    QSet<QString> m_lastTargetIps;
 
     sweep::FilePicker *m_filePicker = nullptr;
     sweep::FavoritesStore m_favorites;

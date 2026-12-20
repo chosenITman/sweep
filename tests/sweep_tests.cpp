@@ -1659,8 +1659,8 @@ private slots:
 
         // 4. Baseline drift calculation (added, missing, mac-changed)
         QVector<KnownHost> baseline = {
-            KnownHost {"192.0.2.1", "74:83:C2:01:02:03", "gw.lan", "Ubiquiti", "", ""},
-            KnownHost {"192.0.2.50", "00:11:32:AA:BB:CC", "old-nas.lan", "Synology", "", ""},
+            KnownHost {"192.0.2.1", "74:83:C2:01:02:03", "gw.lan", "Ubiquiti", "", "", ""},
+            KnownHost {"192.0.2.50", "00:11:32:AA:BB:CC", "old-nas.lan", "Synology", "", "", ""},
         };
         HostRecord h1;
         h1.ip = "192.0.2.1";
@@ -1869,6 +1869,136 @@ private slots:
         // Second run is a clean no-op, and missing legacy directory is safe.
         QCOMPARE(migrateLegacyDataDir(targetDir, legacyDir), 0);
         QCOMPARE(migrateLegacyDataDir(targetDir, root.filePath("does-not-exist")), 0);
+    }
+
+    void perNetworkBaselinesFreshScanAndPartialRangeDrift() {
+        using namespace sweep;
+
+        QTemporaryDir dir;
+        const QString histPath = dir.filePath("known-hosts.json");
+
+        // 1. Resolve network key from synthetic route + ARP fixtures.
+        const QString routeFixture = dir.filePath("route");
+        const QString arpFixture = dir.filePath("arp");
+        // Gateway 192.168.1.1 in little-endian hex = 0101A8C0
+        QVERIFY(write(routeFixture,
+                      "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+                      "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n"));
+        QVERIFY(write(arpFixture,
+                      "IP address       HW type     Flags       HW address            Mask     Device\n"
+                      "192.168.1.1      0x1         0x2         aa:bb:cc:00:00:01     *        eth0\n"));
+
+        const QString siteAKey = resolveCurrentNetworkKey("192.168.1.0/24", arpFixture, routeFixture);
+        QCOMPARE(siteAKey, QString("gw:AA:BB:CC:00:00:01|192.168.1.0/24"));
+
+        // Different client site using the exact same subnet 192.168.1.0/24 but different router MAC.
+        const QString siteBKey = buildNetworkKey("192.168.1.0/24", "dd:ee:ff:00:00:02", "192.168.1.1");
+        QCOMPARE(siteBKey, QString("gw:DD:EE:FF:00:00:02|192.168.1.0/24"));
+        QVERIFY(siteAKey != siteBKey);
+
+        // 2. Record Site A hosts, then move to Site B — zero cross-site false drift.
+        HistoryStore store(histPath);
+        store.beginScan(siteAKey);
+        QVERIFY(!store.baselineActive());
+
+        HostRecord a1;
+        a1.ip = "192.168.1.10";
+        a1.mac = "11:22:33:44:55:01";
+        a1.hostname = "site-a-nas";
+        a1.online = true;
+
+        HostRecord a2;
+        a2.ip = "192.168.1.20";
+        a2.mac = "11:22:33:44:55:02";
+        a2.hostname = "site-a-printer";
+        a2.online = true;
+
+        QVERIFY(store.recordScanResults({a1, a2}));
+        QCOMPARE(store.countForNetwork(siteAKey), 2);
+        QCOMPARE(store.countForNetwork(siteBKey), 0);
+
+        // Reload from disk to verify "network" key persisted cleanly.
+        HistoryStore reloaded(histPath);
+        QVERIFY(reloaded.load());
+        QCOMPARE(reloaded.countForNetwork(siteAKey), 2);
+        QCOMPARE(reloaded.countForNetwork(siteBKey), 0);
+
+        // Scanning Site B starts with a clean baseline (no false NEW or missing alerts).
+        reloaded.beginScan(siteBKey);
+        QVERIFY(!reloaded.baselineActive());
+        QVERIFY(reloaded.baselineEntries().isEmpty());
+        HostRecord b1;
+        b1.ip = "192.168.1.10";
+        b1.mac = "99:88:77:66:55:01";
+        b1.hostname = "site-b-server";
+        b1.online = true;
+        QVERIFY(!reloaded.isNewHost(b1.ip, b1.mac));
+        const AuditDriftSummary siteBDrift = computeAuditDrift(reloaded.baselineEntries(), {b1}, {"192.168.1.10"});
+        QVERIFY(siteBDrift.missingHosts.isEmpty());
+        QVERIFY(siteBDrift.changedHosts.isEmpty());
+        QVERIFY(reloaded.recordScanResults({b1}));
+        QCOMPARE(reloaded.countForNetwork(siteAKey), 2);
+        QCOMPARE(reloaded.countForNetwork(siteBKey), 1);
+
+        // 3. Return to Site A: partial-range scan of only .10 does NOT flag .20 as missing.
+        reloaded.beginScan(siteAKey);
+        QVERIFY(reloaded.baselineActive());
+        QCOMPARE(reloaded.baselineEntries().size(), 2);
+        const AuditDriftSummary partialDrift =
+            computeAuditDrift(reloaded.baselineEntries(), {a1}, {"192.168.1.10"});
+        QVERIFY(partialDrift.missingHosts.isEmpty());
+
+        // Full-range scan of .10 and .20 where .20 is offline DOES flag .20 as missing.
+        const AuditDriftSummary fullDrift =
+            computeAuditDrift(reloaded.baselineEntries(), {a1}, {"192.168.1.10", "192.168.1.20"});
+        QCOMPARE(fullDrift.missingHosts.size(), 1);
+        QCOMPARE(fullDrift.missingHosts.first().ip, QString("192.168.1.20"));
+
+        // 4. Fresh scan ignores Site A's baseline without erasing it.
+        reloaded.beginScan(siteAKey, /*fresh=*/true);
+        QVERIFY(!reloaded.baselineActive());
+        QVERIFY(reloaded.baselineEntries().isEmpty());
+        QCOMPARE(reloaded.countForNetwork(siteAKey), 2);
+
+        // 5. Clearing Site A's baseline keeps Site B intact.
+        QVERIFY(reloaded.clearNetwork(siteAKey));
+        QCOMPARE(reloaded.countForNetwork(siteAKey), 0);
+        QCOMPARE(reloaded.countForNetwork(siteBKey), 1);
+
+        // 6. Verify CLI --fresh and --reset-baseline with isolated XDG_DATA_HOME.
+        const QString binary = QCoreApplication::applicationDirPath() + "/sweep";
+        const QString xdgData = dir.filePath("xdg-data");
+        auto runCliIsolated = [&](const QStringList &args, QJsonObject *outJson) {
+            QProcess proc;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.remove("DISPLAY");
+            env.remove("WAYLAND_DISPLAY");
+            env.remove("QT_QPA_PLATFORM");
+            env.insert("XDG_DATA_HOME", xdgData);
+            proc.setProcessEnvironment(env);
+            proc.start(binary, args);
+            if (!proc.waitForFinished(10000) || proc.exitCode() != 0) {
+                return false;
+            }
+            const QJsonDocument doc = QJsonDocument::fromJson(proc.readAllStandardOutput());
+            if (!doc.isObject()) {
+                return false;
+            }
+            *outJson = doc.object();
+            return true;
+        };
+
+        QJsonObject firstRun;
+        QVERIFY(runCliIsolated({"scan", "127.0.0.1/32", "--no-mdns", "--no-services", "--no-names", "--json"}, &firstRun));
+        QVERIFY(firstRun.value("drift").toObject().value("missingHosts").toArray().isEmpty());
+
+        QJsonObject freshRun;
+        QVERIFY(runCliIsolated({"scan", "127.0.0.1/32", "--fresh", "--no-mdns", "--no-services", "--no-names", "--json"}, &freshRun));
+        QVERIFY(freshRun.value("drift").toObject().value("missingHosts").toArray().isEmpty());
+
+        QJsonObject resetRun;
+        QVERIFY(runCliIsolated({"scan", "127.0.0.1/32", "--reset-baseline", "--no-mdns", "--no-services", "--no-names", "--json"}, &resetRun));
+        QVERIFY(resetRun.value("drift").toObject().value("missingHosts").toArray().isEmpty());
     }
 };
 

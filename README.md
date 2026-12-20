@@ -62,7 +62,7 @@ Enable deep security and infrastructure auditing per scan in the **Modules** dia
   - **TLS/SSL Certificate Audit:** Inspects HTTPS/TLS ports (`443`, `8443`, `8006`, `9443`, `636`) for subject CN, SANs, issuer, expiry countdown, expired/expiring-soon alerts, self-signed certs, and deprecated `TLSv1.0`/`TLSv1.1`.
   - **Service Banner & SMB2 Fingerprinting:** Captures SSH/FTP/SMTP banners and sends native SMB2 Negotiate probes (`445`) to inspect dialect (`SMB 2.0.2`–`3.1.1`) and whether SMB signing is required.
   - **UDP Services & IPv6 Neighbors:** Probes UDP DNS (`53`) and NTP (`123`, reporting stratum), and reads Linux IPv6 neighbors natively via Netlink `RTM_GETNEIGH`.
-  - **Baseline Drift & Executive Findings:** Compares online hosts against `known-hosts.json` (`addedHosts`, `missingHosts`, `changedHosts`) and rolls up prioritized `critical` / `warning` / `info` risk `findings[]` plus a report SHA-256 digest.
+  - **Baseline Drift & Executive Findings:** Compares online hosts against per-network baselines in `known-hosts.json` (scoped automatically by gateway MAC + subnet, with partial-range safety so single-host/subset scans never flag out-of-range devices missing), reporting `addedHosts`, `missingHosts`, `changedHosts`, prioritized `critical`/`warning`/`info` risk `findings[]`, and a report SHA-256 digest. Toggle **Fresh scan** or click **Reset baseline** in Modules (`M`), or use `--fresh` / `--reset-baseline` on CLI.
 - **Wave 2 Audit — Infrastructure & Switch Deep Dive:**
   - **Gateway & DNS Health:** Measures default gateway reachability/RTT and probes every resolver in `/etc/resolv.conf`.
   - **Rogue DHCP Server Detection:** Broadcasts an RFC 2131 `DHCPDISCOVER` and flags a `critical` finding if multiple DHCP servers reply.
@@ -132,6 +132,8 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `--audit` | off | Enable both Wave 1 & Wave 2 full network audit modules |
 | `--audit-wave1` / `--no-audit-wave1` | off | Enable/disable Wave 1 Audit (TLS certs, SSH/FTP/SMB2 banners, UDP DNS/NTP, IPv6, drift, findings) |
 | `--audit-wave2` / `--no-audit-wave2` | off | Enable/disable Wave 2 Audit (gateway/DNS health, rogue DHCP probe, SNMP CAM/VLAN/routes/CDP) |
+| `--fresh` | off | Ignore saved per-network baseline (no drift alerts; does not update `known-hosts.json`) |
+| `--reset-baseline` | off | Clear the saved baseline for the current network before scanning |
 | `--ports <spec>` | default 7 ports | Custom TCP ports (e.g., `"22, 80, Proxmox:8006, Forgejo:3000"`) |
 | `--profile <name>` | none | Load range and custom ports from `~/.local/share/sweep/profiles.json` |
 | `--no-mdns` | mDNS on | Skip RFC 6762 mDNS / Bonjour discovery |
@@ -284,7 +286,7 @@ All user state is written atomically via `QSaveFile` under `~/.local/share/sweep
 | File | Purpose |
 | --- | --- |
 | `favorites.json` | Pinned LAN devices (keyed by IPv4 for multi-IP / VIP host support) |
-| `known-hosts.json` | Previously observed online hosts used for the `NEW` device badge |
+| `known-hosts.json` | Per-network host baselines (keyed by gateway MAC + subnet) for `NEW` badges and drift auditing |
 | `profiles.json` | Saved scan profiles and custom TCP port lists |
 
 *(Upgrading from **Omalanscan**? On first run, Sweep automatically copies any existing `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/` without overwriting existing files.)*
