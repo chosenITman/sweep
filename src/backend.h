@@ -68,6 +68,7 @@ public:
                      const QString &favoritesPath = {},
                      const QString &historyPath = {},
                      const QString &profilesPath = {},
+                     const QString &settingsPath = {},
                      QObject *parent = nullptr);
     ~Backend() override;
 
@@ -200,6 +201,8 @@ signals:
 
 private:
     QString resolveNetworkKeyForTarget() const;
+    void loadLocalSettings();
+    void saveLocalSettings() const;
     sweep::ReportContext buildReportContext() const;
     void seedOfflineFavorites();
     void ingestDiscoveredHost(sweep::HostRecord record);
@@ -219,6 +222,7 @@ private:
     QString m_noticeArg;
     QString m_sipReflectorHost = QStringLiteral("203.0.113.10");
     QString m_sipAlgState;
+    QString m_settingsPath;
     QStringList m_availablePrinters;
     QString m_defaultPrinter;
     sweep::AuditDriftSummary m_lastDrift;

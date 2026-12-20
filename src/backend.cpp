@@ -1,5 +1,6 @@
 #include "backend.h"
 
+#include "jsonstore.h"
 #include "portalfilepicker.h"
 #include "printer.h"
 #include "range.h"
@@ -29,9 +30,14 @@ Backend::Backend(sweep::FilePicker *filePicker,
                  const QString &favoritesPath,
                  const QString &historyPath,
                  const QString &profilesPath,
+                 const QString &settingsPath,
                  QObject *parent)
     : QObject(parent)
     , m_customPorts(sweep::defaultPortsSpec())
+    , m_settingsPath(settingsPath.isEmpty()
+                         ? (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                            + QStringLiteral("/settings.json"))
+                         : settingsPath)
     , m_filePicker(filePicker ? filePicker : new sweep::PortalFilePicker(this))
     , m_favorites(favoritesPath)
     , m_history(historyPath)
@@ -83,6 +89,7 @@ Backend::Backend(sweep::FilePicker *filePicker,
     m_favorites.load();
     m_history.load();
     m_profiles.load();
+    loadLocalSettings();
     seedOfflineFavorites();
     refreshLocalSubnets();
 }
@@ -866,12 +873,35 @@ bool Backend::printAuditReport(const QString &printerName) {
     return true;
 }
 
+void Backend::loadLocalSettings() {
+    QJsonObject obj;
+    if (!sweep::loadJsonObjectFile(m_settingsPath, &obj)) {
+        return;
+    }
+    const QString savedReflector = obj.value(QStringLiteral("sipReflectorHost")).toString().trimmed();
+    if (!savedReflector.isEmpty()) {
+        m_sipReflectorHost = savedReflector;
+    }
+}
+
+void Backend::saveLocalSettings() const {
+    if (m_settingsPath.isEmpty()) {
+        return;
+    }
+    QJsonObject obj;
+    obj.insert(QStringLiteral("sipReflectorHost"), m_sipReflectorHost.trimmed());
+    sweep::saveJsonObjectFile(m_settingsPath, obj);
+}
+
 void Backend::setSipReflectorHost(const QString &host) {
     if (m_sipReflectorHost == host) {
         return;
     }
     m_sipReflectorHost = host;
     emit sipReflectorHostChanged();
+    if (!m_sipReflectorHost.trimmed().isEmpty()) {
+        saveLocalSettings();
+    }
 }
 
 void Backend::checkSipAlg(const QString &reflectorHost) {

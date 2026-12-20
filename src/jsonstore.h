@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
@@ -41,6 +42,52 @@ inline bool saveJsonArrayFile(const QString &path, const QJsonArray &array, QStr
     }
 
     const QByteArray payload = QJsonDocument(array).toJson(QJsonDocument::Indented);
+    QSaveFile file(path);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (errorOut) {
+            *errorOut = file.errorString();
+        }
+        return false;
+    }
+    if (file.write(payload) != payload.size() || !file.commit()) {
+        if (errorOut) {
+            *errorOut = file.errorString();
+        }
+        return false;
+    }
+    return true;
+}
+
+// Loads a JSON object from path. Treats a missing file as an empty object (returns true).
+inline bool loadJsonObjectFile(const QString &path, QJsonObject *outObject) {
+    *outObject = QJsonObject();
+    QFile file(path);
+    if (!file.exists()) {
+        return true;
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject()) {
+        return false;
+    }
+    *outObject = doc.object();
+    return true;
+}
+
+// Writes a JSON object atomically via QSaveFile with direct-write fallback disabled.
+inline bool saveJsonObjectFile(const QString &path, const QJsonObject &object, QString *errorOut = nullptr) {
+    const QFileInfo info(path);
+    if (!QDir().mkpath(info.absolutePath())) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("Could not create directory: %1").arg(info.absolutePath());
+        }
+        return false;
+    }
+
+    const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Indented);
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {

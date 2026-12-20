@@ -74,7 +74,8 @@ int main(int argc, char *argv[]) {
     Backend backend(nullptr,
                     demoMode ? demoDir.filePath(QStringLiteral("favorites.json")) : QString(),
                     demoMode ? demoDir.filePath(QStringLiteral("known-hosts.json")) : QString(),
-                    demoMode ? demoDir.filePath(QStringLiteral("profiles.json")) : QString());
+                    demoMode ? demoDir.filePath(QStringLiteral("profiles.json")) : QString(),
+                    demoMode ? demoDir.filePath(QStringLiteral("settings.json")) : QString());
     if (demoMode) {
         backend.loadDemoFixtures();
     }

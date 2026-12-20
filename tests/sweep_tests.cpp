@@ -2110,6 +2110,17 @@ private slots:
         QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10"));
         backend.appendTargetRange("Tailscale");
         QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10, Tailscale"));
+
+        // 6. Local SIP reflector setting persists atomically via settings.json.
+        const QString settingsPath = dir.filePath("settings.json");
+        {
+            Backend writer(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
+                           dir.filePath("p2.json"), settingsPath);
+            writer.setSipReflectorHost("reflector.example.test");
+        }
+        Backend reader(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
+                       dir.filePath("p2.json"), settingsPath);
+        QCOMPARE(reader.sipReflectorHost(), QString("reflector.example.test"));
     }
 };
 

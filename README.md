@@ -295,6 +295,7 @@ All user state is written atomically via `QSaveFile` under `~/.local/share/sweep
 | `favorites.json` | Pinned LAN devices (keyed by IPv4 for multi-IP / VIP host support) |
 | `known-hosts.json` | Per-network host baselines (keyed by gateway MAC + subnet) for `NEW` badges and drift auditing |
 | `profiles.json` | Saved scan profiles and custom TCP port lists |
+| `settings.json` | Local preferences such as your last-used SIP ALG reflector host |
 
 *(Upgrading from **Omalanscan**? On first run, Sweep automatically copies any existing `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/` without overwriting existing files.)*
 
