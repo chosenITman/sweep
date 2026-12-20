@@ -2129,6 +2129,41 @@ private slots:
         const QVariantMap firstFinding = reader.auditFindings().first().toMap();
         QVERIFY(!firstFinding.value("severity").toString().isEmpty());
         QVERIFY(!firstFinding.value("title").toString().isEmpty());
+
+        // 8. Local report branding persists in settings.json (while clientName stays session-only)
+        //    and renders cleanly into executive HTML audit reports.
+        const QString brandSettingsPath = dir.filePath("brand-settings.json");
+        {
+            Backend brandWriter(new FakeFilePicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
+                                dir.filePath("p3.json"), brandSettingsPath);
+            brandWriter.setBrandCompany("Acme Network Audits");
+            brandWriter.setBrandPreparedBy("Senior Engineer");
+            brandWriter.setBrandContact("audit@example.test");
+            brandWriter.setBrandFooter("Confidential — Internal Review");
+            brandWriter.setBrandClient("North Branch Office");
+        }
+        Backend brandReader(new FakeFilePicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
+                            dir.filePath("p3.json"), brandSettingsPath);
+        QCOMPARE(brandReader.brandCompany(), QString("Acme Network Audits"));
+        QCOMPARE(brandReader.brandPreparedBy(), QString("Senior Engineer"));
+        QCOMPARE(brandReader.brandContact(), QString("audit@example.test"));
+        QCOMPARE(brandReader.brandFooter(), QString("Confidential — Internal Review"));
+        QVERIFY(brandReader.brandClient().isEmpty()); // Never leaks across clients!
+
+        ReportContext brandedCtx;
+        brandedCtx.range = "192.0.2.0/24";
+        brandedCtx.branding.companyName = "Acme Network Audits";
+        brandedCtx.branding.clientName = "North Branch Office";
+        brandedCtx.branding.preparedBy = "Senior Engineer";
+        brandedCtx.branding.contactInfo = "audit@example.test";
+        brandedCtx.branding.footerNote = "Confidential — Internal Review";
+        const QString brandedHtml = buildAuditReportHtml(brandedCtx, {});
+        QVERIFY(brandedHtml.contains("Acme Network Audits"));
+        QVERIFY(brandedHtml.contains("North Branch Office"));
+        QVERIFY(brandedHtml.contains("Senior Engineer"));
+        QVERIFY(brandedHtml.contains("audit@example.test"));
+        QVERIFY(brandedHtml.contains("Confidential — Internal Review"));
+        QVERIFY(brandedHtml.contains("1. Executive Summary"));
     }
 };
 

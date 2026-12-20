@@ -129,6 +129,12 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `--csv` | off | Output RFC 4180 CSV report |
 | `--pdf <file>` | none | Render executive network audit report directly to PDF (runs offscreen with no display needed) |
 | `--print` / `--printer <name>` | off | Print executive network audit report directly to the default or named CUPS printer |
+| `--brand-company <name>` | local setting | Override company/organization name in PDF/Print report header |
+| `--brand-client <name>` | none | Set client/site name in PDF/Print report header (per report) |
+| `--brand-prepared-by <n>` | local setting | Override preparer name in PDF/Print report header |
+| `--brand-contact <text>` | local setting | Override contact/website info in PDF/Print report header |
+| `--brand-footer <text>` | local setting | Override confidentiality/footer note in PDF/Print report |
+| `--no-branding` | off | Omit locally saved branding from PDF/Print report |
 | `--level <lvl>` | `full` | Detail level: `summary` (`1`), `standard` (`2`), `diagnostics` (`3`), or `full` (`4`) |
 | `--audit` | off | Enable both Wave 1 & Wave 2 full network audit modules |
 | `--audit-wave1` / `--no-audit-wave1` | off | Enable/disable Wave 1 Audit (TLS certs, SSH/FTP/SMB2 banners, UDP DNS/NTP, IPv6, drift, findings) |
@@ -295,7 +301,7 @@ All user state is written atomically via `QSaveFile` under `~/.local/share/sweep
 | `favorites.json` | Pinned LAN devices (keyed by IPv4 for multi-IP / VIP host support) |
 | `known-hosts.json` | Per-network host baselines (keyed by gateway MAC + subnet) for `NEW` badges and drift auditing |
 | `profiles.json` | Saved scan profiles and custom TCP port lists |
-| `settings.json` | Local preferences such as your last-used SIP ALG reflector host |
+| `settings.json` | Local preferences (SIP ALG reflector host and optional PDF/Print report branding) |
 
 *(Upgrading from **Omalanscan**? On first run, Sweep automatically copies any existing `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/` without overwriting existing files.)*
 

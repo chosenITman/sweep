@@ -5,6 +5,7 @@
 #include "history.h"
 #include "hostmodel.h"
 #include "inventory.h"
+#include "jsonstore.h"
 #include "printer.h"
 #include "profiles.h"
 #include "range.h"
@@ -40,6 +41,12 @@ void printUsage() {
         << "  --pdf <file>            Render full network audit report to a PDF file\n"
         << "  --print                 Print full network audit report to default printer\n"
         << "  --printer <name>        Print full network audit report to named CUPS printer\n"
+        << "  --brand-company <name>  Override company name in PDF/Print audit header\n"
+        << "  --brand-client <name>   Set client/site name in PDF/Print audit header\n"
+        << "  --brand-prepared-by <n> Override preparer name in PDF/Print audit header\n"
+        << "  --brand-contact <text>  Override contact info in PDF/Print audit header\n"
+        << "  --brand-footer <text>   Override footer/confidentiality note in PDF/Print audit\n"
+        << "  --no-branding           Omit locally saved branding from PDF/Print audit\n"
         << "  --level <lvl>           Export detail level: summary, standard, diagnostics, full (default: full)\n"
         << "  --audit                 Enable both Wave 1 & Wave 2 full network audit modules\n"
         << "  --audit-wave1           Enable Wave 1 Audit (TLS certs, SSH/SMB banners, UDP DNS/NTP, IPv6, drift)\n"
@@ -195,6 +202,8 @@ int runScan(const QStringList &args, const QString &version) {
     bool doPrint = false;
     bool freshScan = false;
     bool resetBaseline = false;
+    bool noBranding = false;
+    ReportBranding brandOverrides;
     ExportLevel exportLevel = ExportLevel::Full;
     ScanConfig config;
 
@@ -219,6 +228,38 @@ int runScan(const QStringList &args, const QString &version) {
             }
             doPrint = true;
             printerName = args.at(++i);
+        } else if (arg == QStringLiteral("--brand-company")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --brand-company\n";
+                return 1;
+            }
+            brandOverrides.companyName = args.at(++i);
+        } else if (arg == QStringLiteral("--brand-client")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --brand-client\n";
+                return 1;
+            }
+            brandOverrides.clientName = args.at(++i);
+        } else if (arg == QStringLiteral("--brand-prepared-by")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --brand-prepared-by\n";
+                return 1;
+            }
+            brandOverrides.preparedBy = args.at(++i);
+        } else if (arg == QStringLiteral("--brand-contact")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --brand-contact\n";
+                return 1;
+            }
+            brandOverrides.contactInfo = args.at(++i);
+        } else if (arg == QStringLiteral("--brand-footer")) {
+            if (i + 1 >= args.size()) {
+                QTextStream(stderr) << "Missing value for --brand-footer\n";
+                return 1;
+            }
+            brandOverrides.footerNote = args.at(++i);
+        } else if (arg == QStringLiteral("--no-branding")) {
+            noBranding = true;
         } else if (arg == QStringLiteral("--audit")) {
             config.auditWave1 = true;
             config.auditWave2 = true;
@@ -443,6 +484,24 @@ int runScan(const QStringList &args, const QString &version) {
         history.recordScanResults(model.records(), nullptr, networkKey);
     }
 
+    ReportBranding effectiveBranding;
+    if (!noBranding) {
+        const QString settingsPath =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/settings.json");
+        QJsonObject settingsObj;
+        if (loadJsonObjectFile(settingsPath, &settingsObj)) {
+            effectiveBranding.companyName = settingsObj.value(QStringLiteral("brandCompany")).toString().trimmed();
+            effectiveBranding.preparedBy = settingsObj.value(QStringLiteral("brandPreparedBy")).toString().trimmed();
+            effectiveBranding.contactInfo = settingsObj.value(QStringLiteral("brandContact")).toString().trimmed();
+            effectiveBranding.footerNote = settingsObj.value(QStringLiteral("brandFooter")).toString().trimmed();
+        }
+    }
+    if (!brandOverrides.companyName.isEmpty()) effectiveBranding.companyName = brandOverrides.companyName.trimmed();
+    if (!brandOverrides.clientName.isEmpty()) effectiveBranding.clientName = brandOverrides.clientName.trimmed();
+    if (!brandOverrides.preparedBy.isEmpty()) effectiveBranding.preparedBy = brandOverrides.preparedBy.trimmed();
+    if (!brandOverrides.contactInfo.isEmpty()) effectiveBranding.contactInfo = brandOverrides.contactInfo.trimmed();
+    if (!brandOverrides.footerNote.isEmpty()) effectiveBranding.footerNote = brandOverrides.footerNote.trimmed();
+
     auto makeCtx = [&]() {
         ReportContext ctx;
         ctx.appVersion = version;
@@ -454,6 +513,7 @@ int runScan(const QStringList &args, const QString &version) {
             QStringLiteral("/proc/net/route"),
             QStringLiteral("/etc/resolv.conf"),
             parsedRange.usedTailscale);
+        ctx.branding = effectiveBranding;
         ctx.drift = freshScan ? AuditDriftSummary{} : computeAuditDrift(baseline, model.records(), targetIps);
         ctx.ipv6Neighbors = scanner.lastIpv6Neighbors();
         ctx.wave2 = scanner.lastWave2Audit();

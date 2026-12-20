@@ -56,6 +56,11 @@ class Backend : public QObject {
     Q_PROPERTY(int currentBaselineCount READ currentBaselineCount NOTIFY baselineChanged)
     Q_PROPERTY(QStringList availablePrinters READ availablePrinters NOTIFY printersChanged)
     Q_PROPERTY(QString defaultPrinter READ defaultPrinter NOTIFY printersChanged)
+    Q_PROPERTY(QString brandCompany READ brandCompany WRITE setBrandCompany NOTIFY brandingChanged)
+    Q_PROPERTY(QString brandPreparedBy READ brandPreparedBy WRITE setBrandPreparedBy NOTIFY brandingChanged)
+    Q_PROPERTY(QString brandContact READ brandContact WRITE setBrandContact NOTIFY brandingChanged)
+    Q_PROPERTY(QString brandClient READ brandClient WRITE setBrandClient NOTIFY brandingChanged)
+    Q_PROPERTY(QString brandFooter READ brandFooter WRITE setBrandFooter NOTIFY brandingChanged)
     Q_PROPERTY(QString sshUsername READ sshUsername WRITE setSshUsername NOTIFY moduleConfigChanged)
     Q_PROPERTY(QString snmpVersion READ snmpVersion WRITE setSnmpVersion NOTIFY moduleConfigChanged)
     Q_PROPERTY(QString snmpCommunity READ snmpCommunity WRITE setSnmpCommunity NOTIFY moduleConfigChanged)
@@ -133,6 +138,17 @@ public:
     int currentBaselineCount() const;
     QStringList availablePrinters() const { return m_availablePrinters; }
     QString defaultPrinter() const { return m_defaultPrinter; }
+    QString brandCompany() const { return m_branding.companyName; }
+    void setBrandCompany(const QString &value);
+    QString brandPreparedBy() const { return m_branding.preparedBy; }
+    void setBrandPreparedBy(const QString &value);
+    QString brandContact() const { return m_branding.contactInfo; }
+    void setBrandContact(const QString &value);
+    QString brandClient() const { return m_branding.clientName; }
+    void setBrandClient(const QString &value);
+    QString brandFooter() const { return m_branding.footerNote; }
+    void setBrandFooter(const QString &value);
+    Q_INVOKABLE void clearBranding();
     QString sshUsername() const { return m_scanConfig.sshUsername; }
     void setSshUsername(const QString &user);
 
@@ -200,6 +216,7 @@ signals:
     void moduleConfigChanged();
     void baselineChanged();
     void printersChanged();
+    void brandingChanged();
 
 private:
     QString resolveNetworkKeyForTarget() const;
@@ -225,6 +242,7 @@ private:
     QString m_sipReflectorHost;
     QString m_sipAlgState;
     QString m_settingsPath;
+    sweep::ReportBranding m_branding;
     QStringList m_availablePrinters;
     QString m_defaultPrinter;
     sweep::AuditDriftSummary m_lastDrift;

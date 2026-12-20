@@ -633,39 +633,85 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
     const QString sha256 = fullJson.value(QStringLiteral("reportSha256")).toString();
 
     QString html;
-    html.reserve(16384);
+    html.reserve(18432);
     html += QStringLiteral(
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<style>"
-        "body { font-family: sans-serif; color: #1a1f2b; font-size: 9pt; margin: 0; }"
-        "h1 { font-size: 16pt; margin: 0 0 4px 0; color: #0f172a; }"
-        "h2 { font-size: 11pt; margin: 14px 0 6px 0; color: #0f172a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 2px; }"
-        ".meta { color: #475569; font-size: 8.5pt; margin-bottom: 10px; }"
+        "body { font-family: sans-serif; color: #1e293b; font-size: 9pt; margin: 0; line-height: 1.35; }"
+        ".masthead { width: 100%; border-collapse: collapse; border-top: 3px solid #0f172a; border-bottom: 1.5px solid #cbd5e1; margin-bottom: 10px; }"
+        ".masthead td { border: none; padding: 8px 4px 10px 4px; vertical-align: top; }"
+        ".brand-kicker { font-size: 9pt; font-weight: bold; color: #1d4ed8; letter-spacing: 0.4px; margin-bottom: 2px; }"
+        "h1 { font-size: 16pt; margin: 0 0 2px 0; color: #0f172a; }"
+        ".subtitle { font-size: 9.5pt; color: #334155; margin-top: 2px; }"
+        ".doc-meta { text-align: right; font-size: 8.2pt; color: #475569; }"
+        ".meta-bar { background: #f8fafc; border: 1px solid #e2e8f0; padding: 5px 8px; color: #475569; font-size: 8.2pt; margin-bottom: 10px; }"
+        ".summary-box { background: #f8fafc; border-left: 3px solid #1d4ed8; padding: 7px 10px; margin-bottom: 10px; font-size: 8.6pt; color: #1e293b; }"
+        "h2 { font-size: 10.5pt; margin: 14px 0 6px 0; color: #0f172a; border-bottom: 1.5px solid #cbd5e1; padding-bottom: 2px; }"
         "table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }"
-        "th { background: #f1f5f9; color: #0f172a; text-align: left; font-weight: bold; border: 1px solid #cbd5e1; padding: 4px 6px; font-size: 8pt; }"
+        "th { background: #f1f5f9; color: #0f172a; text-align: left; font-weight: bold; border: 1px solid #cbd5e1; padding: 5px 6px; font-size: 8pt; }"
         "td { border: 1px solid #e2e8f0; padding: 4px 6px; vertical-align: top; font-size: 8pt; }"
-        ".kpi td { background: #f8fafc; text-align: center; padding: 6px; }"
+        "tr.alt td { background: #f8fafc; }"
+        ".kpi td { background: #f8fafc; text-align: center; padding: 7px 6px; }"
         ".kpi-num { font-size: 13pt; font-weight: bold; color: #0f172a; }"
         ".kpi-lbl { font-size: 7.5pt; color: #64748b; }"
         ".sev-critical { color: #b91c1c; font-weight: bold; }"
         ".sev-warning { color: #b45309; font-weight: bold; }"
         ".sev-info { color: #1d4ed8; font-weight: bold; }"
         ".mono { font-family: monospace; font-size: 7.8pt; }"
-        ".footer { margin-top: 12px; font-size: 7.5pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 4px; }"
+        ".footer { margin-top: 14px; font-size: 7.5pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 6px; }"
+        ".footer-note { color: #475569; font-weight: bold; margin-bottom: 3px; }"
         "</style></head><body>");
 
-    html += QStringLiteral("<h1>Sweep Network Audit Report</h1>");
-    html += QStringLiteral("<div class='meta'>Range: <b>%1</b> &nbsp;|&nbsp; Generated: <b>%2</b> &nbsp;|&nbsp; "
-                           "Scanner: %3 (%4) &nbsp;|&nbsp; Audit Waves: %5</div>")
-                .arg(htmlEsc(context.range.isEmpty() ? QStringLiteral("N/A") : context.range),
-                     htmlEsc(generated),
-                     htmlEsc(context.lanContext.scannerHostname),
-                     htmlEsc(context.lanContext.scannerOs),
-                     htmlEsc(QStringLiteral("Wave 1: %1, Wave 2: %2")
-                                 .arg(context.provenance.wave1Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"),
-                                      context.provenance.wave2Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"))));
+    const QString brandCompany = context.branding.companyName.trimmed();
+    const QString brandClient = context.branding.clientName.trimmed();
+    const QString brandPreparedBy = context.branding.preparedBy.trimmed();
+    const QString brandContact = context.branding.contactInfo.trimmed();
+    const QString brandFooter = context.branding.footerNote.trimmed();
 
-    // Executive KPI summary table
+    QString leftHeader;
+    if (!brandCompany.isEmpty()) {
+        leftHeader += QStringLiteral("<div class='brand-kicker'>%1</div>").arg(htmlEsc(brandCompany));
+        leftHeader += QStringLiteral("<h1>Network Audit Report</h1>");
+    } else {
+        leftHeader += QStringLiteral("<h1>Sweep Network Audit Report</h1>");
+    }
+    if (!brandClient.isEmpty()) {
+        leftHeader += QStringLiteral("<div class='subtitle'>Prepared for: <b>%1</b></div>").arg(htmlEsc(brandClient));
+    }
+
+    QStringList rightMeta;
+    rightMeta.append(QStringLiteral("<b>Date (UTC):</b> %1").arg(htmlEsc(generated)));
+    rightMeta.append(QStringLiteral("<b>Scope:</b> <span class='mono'>%1</span>")
+                         .arg(htmlEsc(context.range.isEmpty() ? QStringLiteral("N/A") : context.range)));
+    if (!brandPreparedBy.isEmpty()) {
+        rightMeta.append(QStringLiteral("<b>Prepared by:</b> %1").arg(htmlEsc(brandPreparedBy)));
+    }
+    if (!brandContact.isEmpty()) {
+        rightMeta.append(htmlEsc(brandContact));
+    }
+
+    html += QStringLiteral("<table class='masthead'><tr><td>%1</td><td class='doc-meta'>%2</td></tr></table>")
+                .arg(leftHeader, rightMeta.join(QStringLiteral("<br>")));
+
+    html += QStringLiteral("<div class='meta-bar'><b>Target Range:</b> <span class='mono'>%1</span> &nbsp;|&nbsp; "
+                           "<b>Audit Scope:</b> Wave 1 %2, Wave 2 %3 &nbsp;|&nbsp; "
+                           "<b>Scanner:</b> %4 (%5)</div>")
+                .arg(htmlEsc(context.range.isEmpty() ? QStringLiteral("N/A") : context.range),
+                     context.provenance.wave1Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"),
+                     context.provenance.wave2Enabled ? QStringLiteral("ON") : QStringLiteral("OFF"),
+                     htmlEsc(context.lanContext.scannerHostname),
+                     htmlEsc(context.lanContext.scannerOs));
+
+    // 1. Executive Summary & KPI strip
+    html += QStringLiteral("<h2>1. Executive Summary</h2>");
+    const QString summaryText = findings.isEmpty()
+        ? QStringLiteral("Discovered %1 online host(s) out of %2 scanned record(s). No critical, warning, or informational audit findings were identified.")
+              .arg(aliveCount).arg(hosts.size())
+        : QStringLiteral("Discovered %1 online host(s) out of %2 scanned record(s), with %3 total finding(s): %4 critical, %5 warning, and %6 informational.")
+              .arg(aliveCount).arg(hosts.size()).arg(findings.size())
+              .arg(critCount).arg(warnCount).arg(infoCount);
+    html += QStringLiteral("<div class='summary-box'>%1</div>").arg(htmlEsc(summaryText));
+
     html += QStringLiteral(
         "<table class='kpi'><tr>"
         "<td><div class='kpi-num'>%1 / %2</div><div class='kpi-lbl'>Hosts Online</div></td>"
@@ -679,8 +725,8 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
                 .arg(critCount).arg(warnCount).arg(infoCount)
                 .arg(dupCount).arg(loCount);
 
-    // LAN Context & Infrastructure Health
-    html += QStringLiteral("<h2>1. LAN Context &amp; Infrastructure Health</h2><table>");
+    // 2. LAN Context & Infrastructure Health
+    html += QStringLiteral("<h2>2. LAN Context &amp; Infrastructure Health</h2><table>");
     html += QStringLiteral("<tr><th>Default Gateway</th><th>DNS Resolvers</th><th>SIP ALG</th><th>DHCP Servers</th><th>ARP / IPv6 Cache</th></tr>");
     QString gwCell = context.lanContext.defaultGateway.isEmpty() ? QStringLiteral("—") : htmlEsc(context.lanContext.defaultGateway);
     if (!context.wave2.health.gatewayIp.isEmpty()) {
@@ -711,18 +757,20 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
                 .arg(context.lanContext.arpCacheCount)
                 .arg(context.ipv6Neighbors.size());
 
-    // Executive Audit Findings
-    html += QStringLiteral("<h2>2. Audit Findings &amp; Risks (%1)</h2>").arg(findings.size());
+    // 3. Executive Audit Findings
+    html += QStringLiteral("<h2>3. Audit Findings &amp; Risks (%1)</h2>").arg(findings.size());
     if (findings.isEmpty()) {
         html += QStringLiteral("<p>No security, conflict, or drift findings detected.</p>");
     } else {
         html += QStringLiteral("<table><tr><th>Severity</th><th>Category</th><th>Host</th><th>Finding</th><th>Details</th></tr>");
-        for (const AuditFinding &f : findings) {
+        for (int i = 0; i < findings.size(); ++i) {
+            const AuditFinding &f = findings.at(i);
             const QString cls = f.severity == QLatin1String("critical")
                 ? QStringLiteral("sev-critical")
                 : (f.severity == QLatin1String("warning") ? QStringLiteral("sev-warning") : QStringLiteral("sev-info"));
-            html += QStringLiteral("<tr><td class='%1'>%2</td><td>%3</td><td class='mono'>%4</td><td><b>%5</b></td><td>%6</td></tr>")
-                        .arg(cls,
+            html += QStringLiteral("<tr%1><td class='%2'>%3</td><td>%4</td><td class='mono'>%5</td><td><b>%6</b></td><td>%7</td></tr>")
+                        .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
+                             cls,
                              htmlEsc(f.severity.toUpper()),
                              htmlEsc(f.category),
                              f.hostIp.isEmpty() ? QStringLiteral("LAN") : htmlEsc(f.hostIp),
@@ -732,11 +780,12 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         html += QStringLiteral("</table>");
     }
 
-    // Discovered Hosts & Security Inventory
-    html += QStringLiteral("<h2>3. Host Inventory &amp; Security Posture (%1)</h2>").arg(hosts.size());
+    // 4. Discovered Hosts & Security Inventory
+    html += QStringLiteral("<h2>4. Host Inventory &amp; Security Posture (%1)</h2>").arg(hosts.size());
     html += QStringLiteral("<table><tr><th>IP / Status</th><th>Hostname</th><th>MAC / Vendor</th><th>Services &amp; Banners</th>"
                            "<th>TLS / SMB / Diagnostics</th><th>Hardware / Switch / Topology</th></tr>");
-    for (const HostRecord &h : hosts) {
+    for (int i = 0; i < hosts.size(); ++i) {
+        const HostRecord &h = hosts.at(i);
         QStringList diag;
         if (h.hasDuplicateIp) diag.append(QStringLiteral("DUP IP (%1): %2").arg(h.duplicateMethod, h.duplicateSummary()));
         if (!h.loopbacks.isEmpty()) diag.append(QStringLiteral("Loopbacks: %1").arg(h.loopbackSummary()));
@@ -752,15 +801,16 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         if (!h.lldpNeighbors.isEmpty()) hw.append(QStringLiteral("LLDP: %1").arg(h.lldpSummary()));
 
         html += QStringLiteral(
-            "<tr>"
-            "<td class='mono'><b>%1</b><br>%2%3</td>"
-            "<td>%4</td>"
-            "<td class='mono'>%5<br><span style='color:#475569;'>%6</span></td>"
-            "<td>%7</td>"
+            "<tr%1>"
+            "<td class='mono'><b>%2</b><br>%3%4</td>"
+            "<td>%5</td>"
+            "<td class='mono'>%6<br><span style='color:#475569;'>%7</span></td>"
             "<td>%8</td>"
             "<td>%9</td>"
+            "<td>%10</td>"
             "</tr>")
-                    .arg(htmlEsc(h.ip),
+                    .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
+                         htmlEsc(h.ip),
                          h.online ? QStringLiteral("Online") : QStringLiteral("Offline"),
                          h.latencyMs >= 0 ? QStringLiteral(" (%1 ms)").arg(h.latencyMs) : QString(),
                          htmlEsc(h.hostname.isEmpty() ? QStringLiteral("—") : h.hostname),
@@ -772,39 +822,56 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
     }
     html += QStringLiteral("</table>");
 
-    // Wave 2 Topology Appendix (VLANs, Routes, CDP)
+    // 5. Wave 2 Topology Appendix (VLANs, Routes, CDP)
     if (!context.wave2.vlans.isEmpty() || !context.wave2.routes.isEmpty() || !context.wave2.cdpNeighbors.isEmpty()) {
-        html += QStringLiteral("<h2>4. Layer 2/3 Switch &amp; Router Appendix (Wave 2)</h2>");
+        html += QStringLiteral("<h2>5. Layer 2/3 Switch &amp; Router Appendix (Wave 2)</h2>");
         if (!context.wave2.vlans.isEmpty()) {
             html += QStringLiteral("<table><tr><th>Switch</th><th>VLAN ID</th><th>VLAN Name</th></tr>");
-            for (const auto &v : context.wave2.vlans) {
-                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td>%3</td></tr>")
-                            .arg(htmlEsc(v.switchName)).arg(v.vlanId).arg(htmlEsc(v.name));
+            for (int i = 0; i < context.wave2.vlans.size(); ++i) {
+                const auto &v = context.wave2.vlans.at(i);
+                html += QStringLiteral("<tr%1><td>%2</td><td class='mono'>%3</td><td>%4</td></tr>")
+                            .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
+                                 htmlEsc(v.switchName)).arg(v.vlanId).arg(htmlEsc(v.name));
             }
             html += QStringLiteral("</table>");
         }
         if (!context.wave2.routes.isEmpty()) {
             html += QStringLiteral("<table><tr><th>Router</th><th>Destination</th><th>Netmask</th><th>Next Hop</th><th>Metric</th></tr>");
-            for (const auto &r : context.wave2.routes) {
-                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td class='mono'>%3</td><td class='mono'>%4</td><td>%5</td></tr>")
-                            .arg(htmlEsc(r.routerName), htmlEsc(r.destination), htmlEsc(r.netmask), htmlEsc(r.nextHop))
+            for (int i = 0; i < context.wave2.routes.size(); ++i) {
+                const auto &r = context.wave2.routes.at(i);
+                html += QStringLiteral("<tr%1><td>%2</td><td class='mono'>%3</td><td class='mono'>%4</td><td class='mono'>%5</td><td>%6</td></tr>")
+                            .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
+                                 htmlEsc(r.routerName), htmlEsc(r.destination), htmlEsc(r.netmask), htmlEsc(r.nextHop))
                             .arg(r.metric);
             }
             html += QStringLiteral("</table>");
         }
         if (!context.wave2.cdpNeighbors.isEmpty()) {
             html += QStringLiteral("<table><tr><th>Host</th><th>Local Port</th><th>Remote Device</th><th>Remote Port</th><th>Platform</th></tr>");
-            for (const auto &c : context.wave2.cdpNeighbors) {
-                html += QStringLiteral("<tr><td>%1</td><td class='mono'>%2</td><td>%3</td><td class='mono'>%4</td><td>%5</td></tr>")
-                            .arg(htmlEsc(c.hostname), htmlEsc(c.localPort), htmlEsc(c.remoteDeviceId),
+            for (int i = 0; i < context.wave2.cdpNeighbors.size(); ++i) {
+                const auto &c = context.wave2.cdpNeighbors.at(i);
+                html += QStringLiteral("<tr%1><td>%2</td><td class='mono'>%3</td><td>%4</td><td class='mono'>%5</td><td>%6</td></tr>")
+                            .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
+                                 htmlEsc(c.hostname), htmlEsc(c.localPort), htmlEsc(c.remoteDeviceId),
                                  htmlEsc(c.remotePortId), htmlEsc(c.remotePlatform));
             }
             html += QStringLiteral("</table>");
         }
     }
 
-    html += QStringLiteral("<div class='footer'>Sweep %1 &nbsp;|&nbsp; Report SHA-256: <span class='mono'>%2</span></div></body></html>")
-                .arg(htmlEsc(context.appVersion), htmlEsc(sha256));
+    QStringList footerParts;
+    if (!brandCompany.isEmpty()) {
+        footerParts.append(htmlEsc(brandCompany));
+    }
+    footerParts.append(QStringLiteral("Generated with Sweep %1").arg(htmlEsc(context.appVersion)));
+    footerParts.append(QStringLiteral("Report SHA-256: <span class='mono'>%1</span>").arg(htmlEsc(sha256)));
+
+    html += QStringLiteral("<div class='footer'>");
+    if (!brandFooter.isEmpty()) {
+        html += QStringLiteral("<div class='footer-note'>%1</div>").arg(htmlEsc(brandFooter));
+    }
+    html += footerParts.join(QStringLiteral(" &nbsp;|&nbsp; "));
+    html += QStringLiteral("</div></body></html>");
 
     return html;
 }

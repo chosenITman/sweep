@@ -785,6 +785,7 @@ sweep::ReportContext Backend::buildReportContext() const {
         QStringLiteral("/proc/net/route"),
         QStringLiteral("/etc/resolv.conf"),
         m_lastScanUsedTailscale);
+    ctx.branding = m_branding;
     ctx.drift = m_lastDrift;
     ctx.ipv6Neighbors = m_demoMode ? m_demoIpv6 : m_scanner.lastIpv6Neighbors();
     ctx.wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
@@ -899,6 +900,10 @@ void Backend::loadLocalSettings() {
     if (!savedReflector.isEmpty()) {
         m_sipReflectorHost = savedReflector;
     }
+    m_branding.companyName = obj.value(QStringLiteral("brandCompany")).toString().trimmed();
+    m_branding.preparedBy = obj.value(QStringLiteral("brandPreparedBy")).toString().trimmed();
+    m_branding.contactInfo = obj.value(QStringLiteral("brandContact")).toString().trimmed();
+    m_branding.footerNote = obj.value(QStringLiteral("brandFooter")).toString().trimmed();
 }
 
 void Backend::saveLocalSettings() const {
@@ -907,7 +912,62 @@ void Backend::saveLocalSettings() const {
     }
     QJsonObject obj;
     obj.insert(QStringLiteral("sipReflectorHost"), m_sipReflectorHost.trimmed());
+    obj.insert(QStringLiteral("brandCompany"), m_branding.companyName.trimmed());
+    obj.insert(QStringLiteral("brandPreparedBy"), m_branding.preparedBy.trimmed());
+    obj.insert(QStringLiteral("brandContact"), m_branding.contactInfo.trimmed());
+    obj.insert(QStringLiteral("brandFooter"), m_branding.footerNote.trimmed());
     sweep::saveJsonObjectFile(m_settingsPath, obj);
+}
+
+void Backend::setBrandCompany(const QString &value) {
+    if (m_branding.companyName == value) {
+        return;
+    }
+    m_branding.companyName = value;
+    emit brandingChanged();
+    saveLocalSettings();
+}
+
+void Backend::setBrandPreparedBy(const QString &value) {
+    if (m_branding.preparedBy == value) {
+        return;
+    }
+    m_branding.preparedBy = value;
+    emit brandingChanged();
+    saveLocalSettings();
+}
+
+void Backend::setBrandContact(const QString &value) {
+    if (m_branding.contactInfo == value) {
+        return;
+    }
+    m_branding.contactInfo = value;
+    emit brandingChanged();
+    saveLocalSettings();
+}
+
+void Backend::setBrandClient(const QString &value) {
+    if (m_branding.clientName == value) {
+        return;
+    }
+    m_branding.clientName = value;
+    emit brandingChanged();
+    // Intentionally session-only so one client's name never carries over to another client's audit.
+}
+
+void Backend::setBrandFooter(const QString &value) {
+    if (m_branding.footerNote == value) {
+        return;
+    }
+    m_branding.footerNote = value;
+    emit brandingChanged();
+    saveLocalSettings();
+}
+
+void Backend::clearBranding() {
+    m_branding = {};
+    emit brandingChanged();
+    saveLocalSettings();
 }
 
 void Backend::setSipReflectorHost(const QString &host) {

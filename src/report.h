@@ -23,6 +23,23 @@ enum class ExportLevel {
 // Defaults to ExportLevel::Full when empty or unrecognized (sets *ok accordingly).
 ExportLevel parseExportLevel(const QString &name, bool *ok = nullptr);
 
+// Optional report branding stored locally on the user's machine (never hardcoded in Git).
+struct ReportBranding {
+    QString companyName;
+    QString preparedBy;
+    QString contactInfo;
+    QString clientName; // Per-report client/site label (session-only; never carried to other clients)
+    QString footerNote; // Optional confidentiality / classification line
+
+    bool isEmpty() const {
+        return companyName.trimmed().isEmpty()
+            && preparedBy.trimmed().isEmpty()
+            && contactInfo.trimmed().isEmpty()
+            && clientName.trimmed().isEmpty()
+            && footerNote.trimmed().isEmpty();
+    }
+};
+
 // Scan-level metadata bundled into unified JSON, CSV, PDF, and Print audit reports.
 struct ReportContext {
     QString appVersion = QStringLiteral("1.0.0");
@@ -38,6 +55,7 @@ struct ReportContext {
     QVector<Ipv6Neighbor> ipv6Neighbors;
     Wave2InfrastructureAudit wave2;
     QVector<AuditFinding> findings; // Auto-evaluated if empty when building reports
+    ReportBranding branding;
 };
 
 // RFC 4180 CSV field escaping.

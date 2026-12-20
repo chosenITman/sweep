@@ -1819,14 +1819,14 @@ ApplicationWindow {
         }
     }
 
-    // Print / Save PDF dialog for the full network audit report.
+    // Print / Save PDF dialog for the full network audit report (with optional local branding).
     Dialog {
         id: printDialog
         objectName: "printDialog"
         anchors.centerIn: Overlay.overlay
         modal: true
         focus: true
-        title: qsTr("Print Network Audit Report")
+        title: qsTr("Print & Brand Audit Report")
         Material.roundedScale: theme.radius
         background: Rectangle {
             color: theme.background
@@ -1835,18 +1835,80 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 460
+            implicitWidth: 500
             spacing: 10
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
             Label {
                 Layout.fillWidth: true
-                Layout.maximumWidth: 460
+                Layout.maximumWidth: 500
                 wrapMode: Text.Wrap
                 color: win.mutedColor
                 font.pixelSize: 12
-                text: qsTr("Print the formatted executive audit report (findings, LAN health, host security posture, and switch/router tables) to a system printer or save it as a PDF.")
+                text: qsTr("Add optional branding (stored locally on this machine) before printing or saving the executive PDF audit report.")
+            }
+
+            Label {
+                text: qsTr("Report Branding (Optional)")
+                color: win.mutedColor
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                TextField {
+                    objectName: "brandCompanyField"
+                    Layout.fillWidth: true
+                    text: backend.brandCompany
+                    placeholderText: qsTr("Company / Organization")
+                    selectByMouse: true
+                    onTextEdited: backend.brandCompany = text
+                }
+
+                TextField {
+                    objectName: "brandClientField"
+                    Layout.fillWidth: true
+                    text: backend.brandClient
+                    placeholderText: qsTr("Client / Site (this report only)")
+                    selectByMouse: true
+                    onTextEdited: backend.brandClient = text
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                TextField {
+                    objectName: "brandPreparedByField"
+                    Layout.fillWidth: true
+                    text: backend.brandPreparedBy
+                    placeholderText: qsTr("Prepared by (optional)")
+                    selectByMouse: true
+                    onTextEdited: backend.brandPreparedBy = text
+                }
+
+                TextField {
+                    objectName: "brandContactField"
+                    Layout.fillWidth: true
+                    text: backend.brandContact
+                    placeholderText: qsTr("Contact / Website (optional)")
+                    selectByMouse: true
+                    onTextEdited: backend.brandContact = text
+                }
+            }
+
+            TextField {
+                objectName: "brandFooterField"
+                Layout.fillWidth: true
+                text: backend.brandFooter
+                placeholderText: qsTr("Footer / Confidentiality note (optional)")
+                selectByMouse: true
+                onTextEdited: backend.brandFooter = text
             }
 
             Label {
@@ -1878,6 +1940,21 @@ ApplicationWindow {
                 spacing: 8
 
                 Button {
+                    objectName: "clearBrandingButton"
+                    text: qsTr("Clear branding")
+                    flat: true
+                    enabled: backend.brandCompany.length > 0
+                        || backend.brandClient.length > 0
+                        || backend.brandPreparedBy.length > 0
+                        || backend.brandContact.length > 0
+                        || backend.brandFooter.length > 0
+                    Material.roundedScale: theme.radius
+                    onClicked: backend.clearBranding()
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Button {
                     objectName: "printDialogPdfButton"
                     text: qsTr("Save as PDF…")
                     Material.roundedScale: theme.radius
@@ -1886,8 +1963,6 @@ ApplicationWindow {
                         backend.exportPdf()
                     }
                 }
-
-                Item { Layout.fillWidth: true }
 
                 Button {
                     text: qsTr("Close")
