@@ -2121,6 +2121,14 @@ private slots:
         Backend reader(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
                        dir.filePath("p2.json"), settingsPath);
         QCOMPARE(reader.sipReflectorHost(), QString("reflector.example.test"));
+
+        // 7. Backend::auditFindings exposes structured findings list matching auditFindingCount.
+        reader.loadDemoFixtures();
+        QVERIFY(reader.auditFindingCount() > 0);
+        QCOMPARE(reader.auditFindings().size(), reader.auditFindingCount());
+        const QVariantMap firstFinding = reader.auditFindings().first().toMap();
+        QVERIFY(!firstFinding.value("severity").toString().isEmpty());
+        QVERIFY(!firstFinding.value("title").toString().isEmpty());
     }
 };
 

@@ -150,6 +150,23 @@ int Backend::auditFindingCount() const {
     return sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState).size();
 }
 
+QVariantList Backend::auditFindings() const {
+    const auto wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
+    const auto findings = sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState);
+    QVariantList out;
+    out.reserve(findings.size());
+    for (const sweep::AuditFinding &f : findings) {
+        QVariantMap item;
+        item.insert(QStringLiteral("severity"), f.severity);
+        item.insert(QStringLiteral("category"), f.category);
+        item.insert(QStringLiteral("hostIp"), f.hostIp);
+        item.insert(QStringLiteral("title"), f.title);
+        item.insert(QStringLiteral("detail"), f.detail);
+        out.append(item);
+    }
+    return out;
+}
+
 void Backend::setDetectDuplicateIps(bool enabled) {
     if (m_scanConfig.detectDuplicateIps == enabled) {
         return;

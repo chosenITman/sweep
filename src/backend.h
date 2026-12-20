@@ -29,6 +29,7 @@ class Backend : public QObject {
     Q_PROPERTY(int duplicateCount READ duplicateCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int loopbackHostCount READ loopbackHostCount NOTIFY aliveCountChanged)
     Q_PROPERTY(int auditFindingCount READ auditFindingCount NOTIFY aliveCountChanged)
+    Q_PROPERTY(QVariantList auditFindings READ auditFindings NOTIFY aliveCountChanged)
     Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoriteCountChanged)
     Q_PROPERTY(bool favoritesOnly READ favoritesOnly WRITE setFavoritesOnly NOTIFY favoritesOnlyChanged)
     Q_PROPERTY(QString targetRange READ targetRange WRITE setTargetRange NOTIFY targetRangeChanged)
@@ -81,6 +82,7 @@ public:
     int duplicateCount() const;
     int loopbackHostCount() const;
     int auditFindingCount() const;
+    QVariantList auditFindings() const;
     int favoriteCount() const { return m_favorites.count(); }
 
     bool favoritesOnly() const { return m_filterModel.favoritesOnly(); }

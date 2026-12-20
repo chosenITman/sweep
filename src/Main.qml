@@ -19,7 +19,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened || printDialog.opened
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened || printDialog.opened || auditFindingsDialog.opened
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
@@ -42,6 +42,29 @@ ApplicationWindow {
         if (!host || !host.ip)
             return
         win.expandedIp = (win.expandedIp === host.ip) ? "" : host.ip
+    }
+
+    function focusHostByIp(ip) {
+        if (!ip || ip.length === 0)
+            return
+        function findIndex() {
+            for (let i = 0; i < backend.hosts.count; ++i) {
+                const h = backend.hosts.get(i)
+                if (h && h.ip === ip)
+                    return i
+            }
+            return -1
+        }
+        let idx = findIndex()
+        if (idx < 0 && backend.filterText.length > 0) {
+            backend.filterText = ""
+            idx = findIndex()
+        }
+        if (idx >= 0) {
+            hostList.currentIndex = idx
+            win.expandedIp = ip
+            hostList.positionViewAtIndex(idx, ListView.Contain)
+        }
     }
 
     function formattedStatus() {
@@ -1235,7 +1258,7 @@ ApplicationWindow {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.filterText = (backend.filterText === "audit" ? "" : "audit")
+                            onClicked: auditFindingsDialog.open()
                         }
                     }
 
@@ -1882,6 +1905,172 @@ ApplicationWindow {
                         if (backend.printAuditReport(printerCombo.currentText))
                             printDialog.close()
                     }
+                }
+            }
+        }
+    }
+
+    // Audit Findings dialog listing all prioritized network & host findings.
+    Dialog {
+        id: auditFindingsDialog
+        objectName: "auditFindingsDialog"
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        title: qsTr("Audit Findings")
+        Material.roundedScale: theme.radius
+        background: Rectangle {
+            color: theme.background
+            border.color: win.borderColor
+            radius: theme.radius
+        }
+
+        ColumnLayout {
+            implicitWidth: 560
+            spacing: 12
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 12
+                text: backend.auditFindings.length > 0
+                    ? qsTr("Prioritized security, drift, and infrastructure findings from the latest scan. Click a host finding to jump to that device.")
+                    : qsTr("No audit findings reported.")
+            }
+
+            Flickable {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(420, Math.max(80, findingsCol.implicitHeight + 8))
+                contentWidth: width
+                contentHeight: findingsCol.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                ColumnLayout {
+                    id: findingsCol
+                    width: parent.width - 12
+                    spacing: 8
+                    LayoutMirroring.enabled: win.rightToLeft
+                    LayoutMirroring.childrenInherit: true
+
+                    Repeater {
+                        model: backend.auditFindings
+                        delegate: Rectangle {
+                            id: findingCard
+                            required property var modelData
+                            readonly property bool isCritical: modelData.severity === "critical"
+                            readonly property bool isWarning: modelData.severity === "warning"
+                            readonly property bool hasHost: modelData.hostIp && modelData.hostIp.length > 0
+                            readonly property color badgeColor: isCritical
+                                ? win.errorColor
+                                : (isWarning ? (theme.colors.yellow || theme.accent) : theme.accent)
+
+                            Layout.fillWidth: true
+                            implicitHeight: findingContent.implicitHeight + 16
+                            radius: Math.max(4, theme.radius)
+                            color: win.altRowColor
+                            border.width: 1
+                            border.color: isCritical ? Qt.alpha(win.errorColor, 0.55) : Qt.alpha(win.borderColor, 0.6)
+
+                            MouseArea {
+                                anchors.fill: parent
+                                enabled: findingCard.hasHost
+                                cursorShape: findingCard.hasHost ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                onClicked: {
+                                    const ip = findingCard.modelData.hostIp
+                                    auditFindingsDialog.close()
+                                    win.focusHostByIp(ip)
+                                }
+                            }
+
+                            ColumnLayout {
+                                id: findingContent
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                spacing: 4
+                                LayoutMirroring.enabled: win.rightToLeft
+                                LayoutMirroring.childrenInherit: true
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Rectangle {
+                                        implicitHeight: 20
+                                        implicitWidth: sevLabel.implicitWidth + 12
+                                        radius: 4
+                                        color: Qt.alpha(findingCard.badgeColor, 0.22)
+                                        border.width: 1
+                                        border.color: findingCard.badgeColor
+                                        Label {
+                                            id: sevLabel
+                                            anchors.centerIn: parent
+                                            text: findingCard.modelData.severity.toUpperCase()
+                                            color: findingCard.badgeColor
+                                            font.bold: true
+                                            font.pixelSize: 10
+                                        }
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: findingCard.modelData.title
+                                        color: theme.foreground
+                                        font.bold: true
+                                        font.pixelSize: 13
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    Label {
+                                        visible: findingCard.hasHost
+                                        text: findingCard.modelData.hostIp
+                                        color: theme.accent
+                                        font.family: "monospace"
+                                        font.bold: true
+                                        font.pixelSize: 12
+                                    }
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: findingCard.modelData.detail && findingCard.modelData.detail.length > 0
+                                    text: findingCard.modelData.detail
+                                    color: win.mutedColor
+                                    font.pixelSize: 12
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Button {
+                    text: qsTr("Save as PDF…")
+                    enabled: backend.aliveCount > 0 || backend.hosts.count > 0
+                    Material.roundedScale: theme.radius
+                    onClicked: {
+                        auditFindingsDialog.close()
+                        backend.exportPdf()
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Button {
+                    text: qsTr("Close")
+                    Material.roundedScale: theme.radius
+                    onClicked: auditFindingsDialog.close()
                 }
             }
         }
