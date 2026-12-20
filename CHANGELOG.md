@@ -14,7 +14,8 @@ All notable changes to **Sweep** are documented in this file.
 - **Executive Document-Standard Audit Reports & Local Report Branding:** Upgraded `buildAuditReportHtml()` with an executive masthead, structured metadata bar, **1. Executive Summary** status callout + KPI strip, numbered sections, zebra-striped tables, and SHA-256 verification footer. Added optional local branding (`Company / Organization`, `Prepared by`, `Contact / Website`, `Footer / Confidentiality note`, plus session-only `Client / Site`) in the **Print & Brand Audit Report** dialog (`Ctrl+P`) and CLI (`--brand-company`, `--brand-client`, `--brand-prepared-by`, `--brand-contact`, `--brand-footer`, `--no-branding`).
 
 ### Changed
-- **UI Polish:** Added theme-aware alternating device row shading (`altRowColor`) for dark and light Omarchy themes, widened the SIP reflector input field, added a Profiles dialog subtitle, and removed the redundant `+ Add` toolbar button.
+- **UI Polish & Wide-Screen Layout:** Added theme-aware alternating device row shading (`altRowColor`) for dark and light Omarchy themes, tucked `NEW` / `DUP IP` / `LO` badges directly beside hostnames (verified across 1080p, 2K, and 4K), widened the SIP reflector input field, added a Profiles dialog subtitle, and removed the redundant `+ Add` toolbar button.
+- **Codebase Slimming:** Removed unused dead code and redundant helpers across `src/` (unused Windows WMI parser, dead IPv6 text parser, 9 unused `HostModel` roles, unsubscribed `Scanner` signals, redundant `Backend`/`HistoryStore`/`DuplicateIpDetector` helpers, and duplicated QML menu/badge blocks).
 
 ## [1.0.0] — 2026-12-12
 

@@ -213,19 +213,6 @@ QVariantList HostModel::servicesToVariantList(const QVector<ServiceInfo> &servic
     return list;
 }
 
-QVariantList HostModel::duplicateMacsToVariantList(const QVector<MacVendorEntry> &macs) {
-    QVariantList list;
-    list.reserve(macs.size());
-    for (const MacVendorEntry &entry : macs) {
-        QVariantMap map;
-        map.insert(QStringLiteral("mac"), entry.mac);
-        map.insert(QStringLiteral("vendor"), entry.vendor);
-        map.insert(QStringLiteral("source"), entry.source);
-        list.append(map);
-    }
-    return list;
-}
-
 QVariantList HostModel::loopbacksToVariantList(const QVector<LoopbackInterface> &loopbacks) {
     QVariantList list;
     list.reserve(loopbacks.size());
@@ -291,8 +278,6 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
     switch (role) {
     case IpRole:
         return host.ip;
-    case IpValueRole:
-        return host.ipValue;
     case HostnameRole:
         return host.hostname;
     case MacRole:
@@ -307,20 +292,6 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return servicesToVariantList(host.services);
     case ServiceSummaryRole:
         return host.serviceSummary();
-    case HasHttpRole:
-        return host.hasService(QStringLiteral("HTTP"));
-    case HasHttpsRole:
-        return host.hasService(QStringLiteral("HTTPS"));
-    case HasSshRole:
-        return host.hasService(QStringLiteral("SSH"));
-    case HasRdpRole:
-        return host.hasService(QStringLiteral("RDP"));
-    case HasSmbRole:
-        return host.hasService(QStringLiteral("SMB"));
-    case HasVncRole:
-        return host.hasService(QStringLiteral("VNC"));
-    case HasFtpRole:
-        return host.hasService(QStringLiteral("FTP"));
     case HasMacRole:
         return !host.mac.isEmpty();
     case OnlineRole:
@@ -331,8 +302,6 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
         return host.newlyDiscovered;
     case HasDuplicateIpRole:
         return host.hasDuplicateIp;
-    case DuplicateMacsRole:
-        return duplicateMacsToVariantList(host.duplicateMacs);
     case DuplicateSummaryRole:
         return host.duplicateSummary();
     case DuplicateTimestampRole:
@@ -379,7 +348,6 @@ QVariant HostModel::data(const QModelIndex &index, int role) const {
 QHash<int, QByteArray> HostModel::roleNames() const {
     return {
         {IpRole, "ip"},
-        {IpValueRole, "ipValue"},
         {HostnameRole, "hostname"},
         {MacRole, "mac"},
         {VendorRole, "vendor"},
@@ -387,19 +355,11 @@ QHash<int, QByteArray> HostModel::roleNames() const {
         {LatencyMsRole, "latencyMs"},
         {ServicesRole, "services"},
         {ServiceSummaryRole, "serviceSummary"},
-        {HasHttpRole, "hasHttp"},
-        {HasHttpsRole, "hasHttps"},
-        {HasSshRole, "hasSsh"},
-        {HasRdpRole, "hasRdp"},
-        {HasSmbRole, "hasSmb"},
-        {HasVncRole, "hasVnc"},
-        {HasFtpRole, "hasFtp"},
         {HasMacRole, "hasMac"},
         {OnlineRole, "online"},
         {FavoriteRole, "favorite"},
         {NewlyDiscoveredRole, "newlyDiscovered"},
         {HasDuplicateIpRole, "hasDuplicateIp"},
-        {DuplicateMacsRole, "duplicateMacs"},
         {DuplicateSummaryRole, "duplicateSummary"},
         {DuplicateTimestampRole, "duplicateTimestamp"},
         {DuplicateMethodRole, "duplicateMethod"},

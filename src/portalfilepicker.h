@@ -2,7 +2,6 @@
 
 #include "filepicker.h"
 
-#include <QDBusObjectPath>
 #include <QDBusServiceWatcher>
 
 namespace sweep {

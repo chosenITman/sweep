@@ -398,15 +398,6 @@ QVector<DuplicateIpConflict> DuplicateIpDetector::conflicts(const OuiDatabase &o
     return out;
 }
 
-bool DuplicateIpDetector::hasConflicts() const {
-    for (auto it = m_observed.constBegin(); it != m_observed.constEnd(); ++it) {
-        if (it.value().macOrder.size() >= 2) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void DuplicateIpDetector::clear() {
     m_observed.clear();
 }

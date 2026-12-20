@@ -169,7 +169,6 @@ public:
     Q_INVOKABLE void stopScan();
     Q_INVOKABLE void toggleScan();
     Q_INVOKABLE void refreshLocalSubnets();
-    Q_INVOKABLE void appendTargetRange(const QString &token);
 
     Q_INVOKABLE bool toggleFavorite(const QString &ip);
     Q_INVOKABLE void toggleFavoritesOnly();
@@ -190,7 +189,6 @@ public:
     Q_INVOKABLE bool printAuditReport(const QString &printerName = {});
     Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
     Q_INVOKABLE void resetCurrentBaseline();
-    Q_INVOKABLE void resetAllBaselines();
 
     // Populates the model directly for offline tests and --demo visual captures.
     void loadFixtureHosts(const QVector<sweep::HostRecord> &records);
@@ -227,7 +225,7 @@ private:
     void ingestDiscoveredHost(sweep::HostRecord record);
     void setLastError(const QString &error);
     void setNotice(const QString &kind, const QString &arg = {});
-    static QString escapeCsvField(const QString &value);
+    bool writeAtomicTextFile(const QString &filePath, const QByteArray &bytes);
 
     bool m_scanning = false;
     int m_scannedCount = 0;

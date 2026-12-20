@@ -38,7 +38,6 @@ Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks
 1. **Native SNMP (`source: "snmp"`):** When SNMP credentials are configured, walks `IF-MIB` and `IP-ADDR-MIB`, filtering interfaces where `ifType == 24` (`softwareLoopback`), and joins bound IPv4 addresses and netmasks by `ifIndex`.
 2. **Local host inspection (`source: "local"`):** When a scanned target IP matches one of the scanning workstation's own addresses, inspects local loopback interfaces natively via `QNetworkInterface` (capturing both IPv4 and IPv6 addresses).
 3. **Optional non-interactive SSH fallback (`source: "ssh"`):** When enabled (`--loopback-ssh` or the **SSH fallback** toggle in **Modules**), runs key-based non-interactive SSH (`ssh -o BatchMode=yes`, 2.5 s timeout) to query `ip addr show` / `ifconfig` on hosts with TCP port 22 open. Supports Linux `lo`, BSD/macOS `lo0`, and router `Loopback0` output formats. *(Recommended only on networks you own/manage where your SSH key is authorized; leave off on client LANs to avoid failed SSH login log noise.)*
-4. **WMI parser helper (`source: "wmi"`):** Pure parser (`parseWmiLoopbackOutput`) for Windows `Win32_NetworkAdapterConfiguration` output.
 
 ### SNMP OIDs Used for Loopback Detection
 

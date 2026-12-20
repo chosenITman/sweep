@@ -52,8 +52,6 @@ public:
     // discovered hosts are not flagged as NEW and no baseline drift is reported.
     void beginScan(const QString &networkKey = {}, bool fresh = false);
     bool baselineActive() const { return m_baselineActive; }
-    bool isFreshScan() const { return m_freshScan; }
-    QString activeNetworkKey() const { return m_activeNetworkKey; }
     const QVector<KnownHost> &baselineEntries() const { return m_baselineEntries; }
 
     // Returns true if baselineActive() is true and neither ip nor normalized mac
@@ -69,9 +67,6 @@ public:
     // Removes all saved baseline entries for networkKey and persists atomically.
     bool clearNetwork(const QString &networkKey, QString *errorOut = nullptr);
 
-    // Removes all saved baseline entries across every network and persists atomically.
-    bool clearAll(QString *errorOut = nullptr);
-
 private:
     static QString defaultStoragePath();
     int findIndex(const QString &ip, const QString &mac, const QString &networkKey) const;
@@ -79,7 +74,6 @@ private:
     QString m_path;
     QVector<KnownHost> m_entries;
     QString m_activeNetworkKey;
-    bool m_freshScan = false;
     bool m_baselineActive = false;
     QVector<KnownHost> m_baselineEntries;
     QSet<QString> m_baselineIps;

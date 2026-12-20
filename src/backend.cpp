@@ -260,19 +260,6 @@ void Backend::resetCurrentBaseline() {
     setNotice(QStringLiteral("baselineReset"));
 }
 
-void Backend::resetAllBaselines() {
-    QString err;
-    if (!m_history.clearAll(&err)) {
-        setLastError(err);
-        return;
-    }
-    m_lastDrift = {};
-    setLastError({});
-    emit baselineChanged();
-    emit aliveCountChanged();
-    setNotice(QStringLiteral("baselineReset"));
-}
-
 void Backend::setSshUsername(const QString &user) {
     const QString trimmed = user.trimmed();
     if (m_scanConfig.sshUsername == trimmed) {
@@ -512,26 +499,6 @@ void Backend::refreshLocalSubnets() {
     }
 }
 
-void Backend::appendTargetRange(const QString &token) {
-    const QString clean = token.trimmed();
-    if (clean.isEmpty()) {
-        return;
-    }
-    const QString existing = m_targetRange.trimmed();
-    if (existing.isEmpty()) {
-        setTargetRange(clean);
-        return;
-    }
-    static const QRegularExpression separator(QStringLiteral("[,;\\r\\n]+"));
-    const QStringList parts = existing.split(separator, Qt::SkipEmptyParts);
-    for (const QString &part : parts) {
-        if (part.trimmed().compare(clean, Qt::CaseInsensitive) == 0) {
-            return;
-        }
-    }
-    setTargetRange(existing + QStringLiteral(", ") + clean);
-}
-
 void Backend::startScan() {
     if (m_scanning) {
         return;
@@ -719,33 +686,26 @@ void Backend::exportCsv(const QString &level) {
         });
 }
 
-QString Backend::escapeCsvField(const QString &value) {
-    return sweep::escapeCsvField(value);
-}
-
-bool Backend::exportCsvToFile(const QString &filePath, const QString &level) {
+bool Backend::writeAtomicTextFile(const QString &filePath, const QByteArray &bytes) {
     if (filePath.trimmed().isEmpty()) {
         setLastError(QStringLiteral("Export path is empty"));
         return false;
     }
-
     QSaveFile file(filePath);
     file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)
+        || file.write(bytes) != bytes.size()
+        || !file.commit()) {
         setLastError(file.errorString());
         return false;
     }
-
-    const sweep::ExportLevel parsedLevel = sweep::parseExportLevel(level);
-    const QByteArray out = sweep::buildComprehensiveCsv(m_hostModel.records(), parsedLevel);
-    if (file.write(out) != out.size() || !file.commit()) {
-        setLastError(file.errorString());
-        return false;
-    }
-
     setLastError({});
     setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
     return true;
+}
+
+bool Backend::exportCsvToFile(const QString &filePath, const QString &level) {
+    return writeAtomicTextFile(filePath, sweep::buildComprehensiveCsv(m_hostModel.records(), sweep::parseExportLevel(level)));
 }
 
 void Backend::exportJson(const QString &level) {
@@ -804,30 +764,9 @@ sweep::ReportContext Backend::buildReportContext() const {
 }
 
 bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
-    if (filePath.trimmed().isEmpty()) {
-        setLastError(QStringLiteral("Export path is empty"));
-        return false;
-    }
-
-    QSaveFile file(filePath);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        setLastError(file.errorString());
-        return false;
-    }
-
-    const sweep::ReportContext ctx = buildReportContext();
-    const sweep::ExportLevel parsedLevel = sweep::parseExportLevel(level);
-    const QJsonObject root = sweep::buildUnifiedReportJson(ctx, m_hostModel.records(), parsedLevel);
-    const QByteArray out = QJsonDocument(root).toJson(QJsonDocument::Indented);
-    if (file.write(out) != out.size() || !file.commit()) {
-        setLastError(file.errorString());
-        return false;
-    }
-
-    setLastError({});
-    setNotice(QStringLiteral("exported"), QFileInfo(filePath).fileName());
-    return true;
+    const QJsonObject root = sweep::buildUnifiedReportJson(
+        buildReportContext(), m_hostModel.records(), sweep::parseExportLevel(level));
+    return writeAtomicTextFile(filePath, QJsonDocument(root).toJson(QJsonDocument::Indented));
 }
 
 void Backend::exportPdf() {

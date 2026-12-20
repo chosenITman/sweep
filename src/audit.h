@@ -196,8 +196,7 @@ bool parseNtpResponse(const QByteArray &response, int *stratumOut = nullptr);
 bool probeUdpDnsService(quint32 ipv4HostOrder, int *latencyMsOut = nullptr, int timeoutMs = 500);
 bool probeUdpNtpService(quint32 ipv4HostOrder, int *stratumOut = nullptr, int timeoutMs = 500);
 
-// Wave 1: Native Linux Netlink RTM_GETNEIGH IPv6 neighbor reader + parser.
-QVector<Ipv6Neighbor> parseIpv6NeighborLines(const QString &text);
+// Wave 1: Native Linux Netlink RTM_GETNEIGH IPv6 neighbor reader.
 QVector<Ipv6Neighbor> readSystemIpv6Neighbors();
 
 // Wave 1: Compute baseline drift against HistoryStore known hosts.

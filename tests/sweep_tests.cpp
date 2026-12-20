@@ -521,8 +521,9 @@ private slots:
         filter.setFilterText("rdp");
         QCOMPARE(filter.count(), 1);
         QCOMPARE(filter.get(0).value("ip").toString(), QString("192.0.2.10"));
-        QCOMPARE(filter.get(0).value("hasRdp").toBool(), true);
-        QCOMPARE(filter.get(0).value("hasHttp").toBool(), false);
+        QCOMPARE(filter.get(0).value("serviceSummary").toString(), QString("SSH, RDP"));
+        QCOMPARE(updated->hasService("RDP"), true);
+        QCOMPARE(updated->hasService("HTTP"), false);
 
         filter.setFilterText("synology");
         QCOMPARE(filter.count(), 1);
@@ -1027,18 +1028,6 @@ private slots:
         QCOMPARE(sshBsd.size(), 1);
         QCOMPARE(sshBsd.at(0).name, QString("lo0"));
         QCOMPARE(sshBsd.at(0).addresses.at(0).netmask, QString("255.0.0.0"));
-
-        // 4. WMI fallback parser for Windows loopback adapter.
-        const QString wmiOut =
-            "Description=Microsoft KM-TEST Loopback Adapter\n"
-            "IPAddress={\"127.0.0.1\", \"10.255.1.1\"}\n"
-            "IPEnabled=TRUE\n"
-            "IPSubnet={\"255.0.0.0\", \"255.255.255.255\"}\n";
-        const QVector<LoopbackInterface> wmiLoops = parseWmiLoopbackOutput(wmiOut);
-        QCOMPARE(wmiLoops.size(), 1);
-        QCOMPARE(wmiLoops.at(0).name, QString("Microsoft KM-TEST Loopback Adapter"));
-        QCOMPARE(wmiLoops.at(0).addresses.size(), 2);
-        QCOMPARE(wmiLoops.at(0).addresses.at(1).address, QString("10.255.1.1"));
     }
 
     void unifiedCliScanOutputsDuplicateIpsAndLoopbacksJson() {
@@ -1652,15 +1641,7 @@ private slots:
         QVERIFY(parseNtpResponse(ntpResp, &stratum));
         QCOMPARE(stratum, 2);
 
-        // 3. IPv6 neighbor line parser
-        const auto v6 = parseIpv6NeighborLines(
-            "fe80::1 dev eth0 lladdr 74:83:c2:01:02:03 REACHABLE\n"
-            "2001:db8::10 dev eth0 lladdr bc:24:11:10:20:30 STALE\n");
-        QCOMPARE(v6.size(), 2);
-        QCOMPARE(v6.at(0).mac, QString("74:83:C2:01:02:03"));
-        QCOMPARE(v6.at(1).ipv6, QString("2001:db8::10"));
-
-        // 4. Baseline drift calculation (added, missing, mac-changed)
+        // 3. Baseline drift calculation (added, missing, mac-changed)
         QVector<KnownHost> baseline = {
             KnownHost {"192.0.2.1", "74:83:C2:01:02:03", "gw.lan", "Ubiquiti", "", "", ""},
             KnownHost {"192.0.2.50", "00:11:32:AA:BB:CC", "old-nas.lan", "Synology", "", "", ""},
@@ -2101,17 +2082,7 @@ private slots:
         QCOMPARE(resolveCurrentNetworkKey("100.*"), QString("tailscale"));
         QCOMPARE(resolveCurrentNetworkKey("100.64.0.0/10"), QString("tailscale"));
 
-        // 5. Backend::appendTargetRange deduplicates and formats cleanly.
-        Backend backend(new FakeFilePicker, dir.filePath("f.json"), dir.filePath("h.json"), dir.filePath("p.json"));
-        backend.setTargetRange("192.168.20.0/24");
-        backend.appendTargetRange("10.10.0.10");
-        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10"));
-        backend.appendTargetRange("10.10.0.10"); // duplicate ignored
-        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10"));
-        backend.appendTargetRange("Tailscale");
-        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10, Tailscale"));
-
-        // 6. Local SIP reflector setting persists atomically via settings.json.
+        // 5. Local SIP reflector setting persists atomically via settings.json.
         const QString settingsPath = dir.filePath("settings.json");
         {
             Backend writer(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),

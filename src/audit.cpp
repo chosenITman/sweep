@@ -475,34 +475,6 @@ bool probeUdpNtpService(quint32 ipv4HostOrder, int *stratumOut, int timeoutMs) {
     return ok;
 }
 
-QVector<Ipv6Neighbor> parseIpv6NeighborLines(const QString &text) {
-    QVector<Ipv6Neighbor> out;
-    const QStringList lines = text.split('\n', Qt::SkipEmptyParts);
-    for (const QString &rawLine : lines) {
-        const QStringList toks = rawLine.trimmed().split(' ', Qt::SkipEmptyParts);
-        if (toks.size() < 5) {
-            continue;
-        }
-        const QString ipv6 = toks.at(0);
-        if (!ipv6.contains(':')) {
-            continue;
-        }
-        QString dev;
-        QString mac;
-        for (int i = 1; i + 1 < toks.size(); ++i) {
-            if (toks.at(i) == QLatin1String("dev")) {
-                dev = toks.at(i + 1);
-            } else if (toks.at(i) == QLatin1String("lladdr")) {
-                mac = normalizeMac(toks.at(i + 1));
-            }
-        }
-        if (!mac.isEmpty()) {
-            out.append(Ipv6Neighbor {ipv6, mac, dev});
-        }
-    }
-    return out;
-}
-
 QVector<Ipv6Neighbor> readSystemIpv6Neighbors() {
     QVector<Ipv6Neighbor> out;
     const int fd = ::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);

@@ -23,7 +23,7 @@ struct LoopbackInterface {
     QString name;   // ifDescr / interface name (e.g. "lo", "lo0", "Loopback0")
     QString status; // "up", "down", "testing", "unknown", "dormant", "notPresent", "lowerLayerDown"
     QVector<LoopbackAddress> addresses;
-    QString source; // "snmp", "ssh", "wmi", "local"
+    QString source; // "snmp", "ssh", "local"
 };
 
 // Aggregated loopback detection report for a single host.
@@ -61,10 +61,6 @@ QVector<LoopbackInterface> queryLocalLoopbacks(quint32 targetIpv4);
 // Parses `ip addr show` / `ifconfig` output (Linux lo, BSD lo0, Cisco Loopback0)
 // and extracts loopback interfaces, status, and bound IPs/masks.
 QVector<LoopbackInterface> parseLoopbackCommandOutput(const QString &output);
-
-// Parses WMI Win32_NetworkAdapterConfiguration output (Description/IPAddress/IPSubnet)
-// for Windows loopback adapters.
-QVector<LoopbackInterface> parseWmiLoopbackOutput(const QString &output);
 
 // Optional non-interactive SSH fallback (`ssh -o BatchMode=yes`) to query loopback
 // interfaces on Linux/network hosts when SNMP is unavailable.

@@ -7,7 +7,6 @@
 #include <QDBusReply>
 #include <QRandomGenerator>
 #include <QUrl>
-#include <QVariantList>
 
 namespace sweep {
 

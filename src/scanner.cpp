@@ -800,7 +800,6 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                         &m_cancel);
                     if (!loReport.interfaces.isEmpty()) {
                         rec.loopbacks = loReport.interfaces;
-                        emit loopbacksFound(loReport);
                     }
                 }
 
@@ -919,7 +918,6 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                 if (!targetSet.contains(conflict.ipValue) && !alive.contains(conflict.ipValue)) {
                     continue;
                 }
-                emit duplicateIpFound(conflict);
                 const bool existed = alive.contains(conflict.ipValue);
                 HostRecord &rec = alive[conflict.ipValue];
                 if (!existed) {

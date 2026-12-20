@@ -71,7 +71,6 @@ public:
     QVector<DuplicateIpConflict> conflicts(const OuiDatabase &oui,
                                            const QString &timestampIso = {}) const;
 
-    bool hasConflicts() const;
     void clear();
 
 private:

@@ -72,7 +72,6 @@ class HostModel : public QAbstractListModel {
 public:
     enum Roles {
         IpRole = Qt::UserRole + 1,
-        IpValueRole,
         HostnameRole,
         MacRole,
         VendorRole,
@@ -80,19 +79,11 @@ public:
         LatencyMsRole,
         ServicesRole,
         ServiceSummaryRole,
-        HasHttpRole,
-        HasHttpsRole,
-        HasSshRole,
-        HasRdpRole,
-        HasSmbRole,
-        HasVncRole,
-        HasFtpRole,
         HasMacRole,
         OnlineRole,
         FavoriteRole,
         NewlyDiscoveredRole,
         HasDuplicateIpRole,
-        DuplicateMacsRole,
         DuplicateSummaryRole,
         DuplicateTimestampRole,
         DuplicateMethodRole,
@@ -133,7 +124,6 @@ signals:
 
 private:
     static QVariantList servicesToVariantList(const QVector<ServiceInfo> &services);
-    static QVariantList duplicateMacsToVariantList(const QVector<MacVendorEntry> &macs);
     static QVariantList loopbacksToVariantList(const QVector<LoopbackInterface> &loopbacks);
     static QVariantList lldpToVariantList(const QVector<LldpNeighbor> &neighbors);
 

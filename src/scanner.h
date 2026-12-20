@@ -82,8 +82,6 @@ public:
 signals:
     void hostFound(const sweep::HostRecord &record);
     void hostUpdated(const sweep::HostRecord &record);
-    void duplicateIpFound(const sweep::DuplicateIpConflict &conflict);
-    void loopbacksFound(const sweep::HostLoopbackReport &report);
     void progressChanged(int scanned, int total);
     void finished(bool cancelled);
 

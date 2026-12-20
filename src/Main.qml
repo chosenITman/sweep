@@ -29,6 +29,47 @@ ApplicationWindow {
     readonly property color errorColor: theme.colors.red || theme.colors.color1 || "#f38ba8"
     readonly property color onlineColor: theme.colors.green || theme.colors.color2 || theme.accent
 
+    component ExportMenuItem: MenuItem {
+        property string heading: ""
+        property string subtitle: ""
+        property color headingColor: theme.foreground
+        implicitHeight: 48
+        contentItem: ColumnLayout {
+            spacing: 2
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            Label {
+                text: heading
+                font.bold: true
+                font.pixelSize: 13
+                color: headingColor
+            }
+            Label {
+                text: subtitle
+                font.pixelSize: 11
+                color: win.mutedColor
+                elide: Text.ElideRight
+                Layout.fillWidth: true
+            }
+        }
+    }
+
+    component HostBadge: Rectangle {
+        property string badgeText: ""
+        property color textColor: theme.accent
+        Layout.preferredWidth: badgeLbl.implicitWidth + 10
+        Layout.preferredHeight: 18
+        radius: Math.min(3, theme.radius)
+        Label {
+            id: badgeLbl
+            anchors.centerIn: parent
+            text: badgeText
+            color: textColor
+            font.pixelSize: 10
+            font.bold: true
+        }
+    }
+
     property string expandedIp: ""
 
     function currentHost() {
@@ -291,152 +332,51 @@ ApplicationWindow {
                                 radius: theme.radius
                             }
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "exportSummaryItem"
-                                implicitHeight: 48
+                                heading: qsTr("1. Quick Summary (.csv)")
+                                subtitle: qsTr("IP, Status, Hostname, MAC, Vendor, Ping")
                                 onTriggered: backend.exportCsv("summary")
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("1. Quick Summary (.csv)")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.foreground
-                                    }
-                                    Label {
-                                        text: qsTr("IP, Status, Hostname, MAC, Vendor, Ping")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-                                }
                             }
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "exportStandardItem"
-                                implicitHeight: 48
+                                heading: qsTr("2. Standard Scan (.csv)")
+                                subtitle: qsTr("+ Workgroup, New/Favorite, Services & Banners")
                                 onTriggered: backend.exportCsv("standard")
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("2. Standard Scan (.csv)")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.foreground
-                                    }
-                                    Label {
-                                        text: qsTr("+ Workgroup, New/Favorite, Services & Banners")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-                                }
                             }
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "exportDiagnosticsItem"
-                                implicitHeight: 48
+                                heading: qsTr("3. Network Diagnostics (.csv)")
+                                subtitle: qsTr("+ Duplicate IP Conflicts & Loopbacks")
                                 onTriggered: backend.exportCsv("diagnostics")
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("3. Network Diagnostics (.csv)")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.foreground
-                                    }
-                                    Label {
-                                        text: qsTr("+ Duplicate IP Conflicts & Loopbacks")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-                                }
                             }
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "exportFullAuditItem"
-                                implicitHeight: 48
+                                heading: qsTr("4. Full LAN Audit (.json)")
+                                headingColor: theme.accent
+                                subtitle: qsTr("+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG")
                                 onTriggered: backend.exportJson("full")
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("4. Full LAN Audit (.json)")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.accent
-                                    }
-                                    Label {
-                                        text: qsTr("+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-                                }
                             }
 
                             MenuSeparator {}
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "exportPdfItem"
-                                implicitHeight: 48
+                                heading: qsTr("5. Audit Report (.pdf)")
+                                subtitle: qsTr("Printable executive PDF with Wave 1 & Wave 2 findings")
                                 onTriggered: backend.exportPdf()
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("5. Audit Report (.pdf)")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.foreground
-                                    }
-                                    Label {
-                                        text: qsTr("Printable executive PDF with Wave 1 & Wave 2 findings")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-                                }
                             }
 
-                            MenuItem {
+                            ExportMenuItem {
                                 objectName: "printAuditItem"
-                                implicitHeight: 48
+                                heading: qsTr("Print Audit Report…")
+                                subtitle: qsTr("Send formatted audit report to a printer or PDF")
                                 onTriggered: {
                                     backend.refreshPrinters()
                                     printDialog.open()
-                                }
-                                contentItem: ColumnLayout {
-                                    spacing: 2
-                                    LayoutMirroring.enabled: win.rightToLeft
-                                    LayoutMirroring.childrenInherit: true
-                                    Label {
-                                        text: qsTr("Print Audit Report…")
-                                        font.bold: true
-                                        font.pixelSize: 13
-                                        color: theme.foreground
-                                    }
-                                    Label {
-                                        text: qsTr("Send formatted audit report to a printer or PDF")
-                                        font.pixelSize: 11
-                                        color: win.mutedColor
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
                                 }
                             }
                         }
@@ -830,66 +770,40 @@ ApplicationWindow {
                                         Label {
                                             Layout.fillWidth: true
                                             Layout.minimumWidth: 0
+                                            Layout.preferredWidth: Math.ceil(implicitWidth) + 4
+                                            Layout.maximumWidth: Math.ceil(implicitWidth) + 4
                                             text: hostRow.hostname.length > 0 ? hostRow.hostname : "—"
                                             color: hostRow.hostname.length > 0 ? theme.foreground : win.mutedColor
                                             elide: Text.ElideRight
                                             clip: true
                                         }
 
-                                        Rectangle {
+                                        HostBadge {
                                             visible: hostRow.newlyDiscovered
-                                            Layout.preferredWidth: newBadgeLabel.implicitWidth + 10
-                                            Layout.preferredHeight: 18
-                                            radius: Math.min(3, theme.radius)
+                                            badgeText: qsTr("NEW")
                                             color: theme.accent
-
-                                            Label {
-                                                id: newBadgeLabel
-                                                anchors.centerIn: parent
-                                                text: qsTr("NEW")
-                                                color: theme.accentForeground
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                            }
+                                            textColor: theme.accentForeground
                                         }
 
-                                        Rectangle {
+                                        HostBadge {
                                             visible: hostRow.hasDuplicateIp
-                                            Layout.preferredWidth: dupBadgeLabel.implicitWidth + 10
-                                            Layout.preferredHeight: 18
-                                            radius: Math.min(3, theme.radius)
+                                            badgeText: qsTr("DUP IP")
                                             color: Qt.alpha(win.errorColor, 0.22)
                                             border.width: 1
                                             border.color: win.errorColor
-
-                                            Label {
-                                                id: dupBadgeLabel
-                                                anchors.centerIn: parent
-                                                text: qsTr("DUP IP")
-                                                color: win.errorColor
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                            }
+                                            textColor: win.errorColor
                                         }
 
-                                        Rectangle {
+                                        HostBadge {
                                             visible: hostRow.hasLoopbacks
-                                            Layout.preferredWidth: loBadgeLabel.implicitWidth + 10
-                                            Layout.preferredHeight: 18
-                                            radius: Math.min(3, theme.radius)
+                                            badgeText: qsTr("LO")
                                             color: Qt.alpha(theme.accent, 0.18)
                                             border.width: 1
                                             border.color: theme.accent
-
-                                            Label {
-                                                id: loBadgeLabel
-                                                anchors.centerIn: parent
-                                                text: qsTr("LO")
-                                                color: theme.accent
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                            }
+                                            textColor: theme.accent
                                         }
+
+                                        Item { Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0 }
                                     }
 
                                     Label {

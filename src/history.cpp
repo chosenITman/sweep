@@ -154,7 +154,6 @@ bool HistoryStore::save(QString *errorOut) const {
 
 void HistoryStore::beginScan(const QString &networkKey, bool fresh) {
     m_activeNetworkKey = networkKey;
-    m_freshScan = fresh;
     m_baselineIps.clear();
     m_baselineMacs.clear();
     m_baselineEntries.clear();
@@ -259,18 +258,6 @@ bool HistoryStore::clearNetwork(const QString &networkKey, QString *errorOut) {
         return true;
     }
     m_entries = std::move(kept);
-    return save(errorOut);
-}
-
-bool HistoryStore::clearAll(QString *errorOut) {
-    m_baselineActive = false;
-    m_baselineEntries.clear();
-    m_baselineIps.clear();
-    m_baselineMacs.clear();
-    if (m_entries.isEmpty()) {
-        return true;
-    }
-    m_entries.clear();
     return save(errorOut);
 }
 
