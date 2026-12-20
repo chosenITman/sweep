@@ -23,6 +23,7 @@ ApplicationWindow {
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
+    readonly property color altRowColor: Qt.alpha(theme.foreground, theme.light ? 0.055 : 0.065)
     readonly property color borderColor: theme.colors.selection || theme.foreground
     readonly property color mutedColor: Qt.alpha(theme.foreground, 0.72)
     readonly property color errorColor: theme.colors.red || theme.colors.color1 || "#f38ba8"
@@ -753,7 +754,7 @@ ApplicationWindow {
                         width: ListView.view.width
                         height: rowColumn.implicitHeight + 12
                         radius: Math.min(4, theme.radius)
-                        color: selected ? win.borderColor : (index % 2 === 1 ? win.surfaceColor : "transparent")
+                        color: selected ? win.borderColor : (index % 2 === 1 ? win.altRowColor : "transparent")
                         border.width: expanded ? 1 : 0
                         border.color: theme.accent
 
