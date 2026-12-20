@@ -3,6 +3,7 @@
   "%Ln audit findings": { "one": "%Ln revisionsfund", "other": "%Ln revisionsfund" },
   "%Ln duplicate IPs": { "one": "%Ln dublet-IP", "other": "%Ln dublet-IP'er" },
   "%Ln hosts": { "one": "%Ln vært", "other": "%Ln værter" },
+  "+ Add": "+ Tilføj",
   "+ Duplicate IP Conflicts & Loopbacks": "+ Dublet-IP-konflikter og loopbacks",
   "+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG": "+ LAN-kontekst, hardware/OS, grænseflader, LLDP og SIP ALG",
   "+ Workgroup, New/Favorite, Services & Banners": "+ Arbejdsgruppe, ny/favorit, tjenester og bannere",

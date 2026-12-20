@@ -3,6 +3,7 @@
   "%Ln audit findings": { "one": "%Ln audit finding", "other": "%Ln audit findings" },
   "%Ln duplicate IPs": { "one": "%Ln duplicate IP", "other": "%Ln duplicate IPs" },
   "%Ln hosts": { "one": "%Ln host", "other": "%Ln hosts" },
+  "+ Add": "+ Add",
   "+ Duplicate IP Conflicts & Loopbacks": "+ Duplicate IP Conflicts & Loopbacks",
   "+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG": "+ LAN context, Hardware/OS, Interfaces, LLDP & SIP ALG",
   "+ Workgroup, New/Favorite, Services & Banners": "+ Workgroup, New/Favorite, Services & Banners",

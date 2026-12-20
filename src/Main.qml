@@ -228,12 +228,11 @@ ApplicationWindow {
                         id: appendRangeButton
                         objectName: "appendRangeButton"
                         visible: backend.detectedSubnets.length > 0
-                        text: "+"
+                        text: qsTr("+ Add")
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Append selected subnet to target ranges")
                         Material.roundedScale: theme.radius
                         focusPolicy: Qt.NoFocus
-                        Layout.preferredWidth: 40
                         onClicked: {
                             backend.appendTargetRange(subnetPicker.currentText)
                             contentRoot.forceActiveFocus()
