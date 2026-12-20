@@ -3,6 +3,7 @@
 #include "arp.h"
 #include "inventory.h"
 #include "jsonstore.h"
+#include "tailscale.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -32,6 +33,12 @@ QString buildNetworkKey(const QString &targetSpec,
 QString resolveCurrentNetworkKey(const QString &targetSpec,
                                  const QString &arpTablePath,
                                  const QString &routePath) {
+    // Pure Tailscale scans share one dedicated baseline regardless of which physical LAN/router
+    // the scanning machine happens to be plugged into.
+    if (isTailscaleTargetToken(targetSpec)) {
+        return QStringLiteral("tailscale");
+    }
+
     QString gatewayIp;
     QString defaultIface;
     QFile routeFile(routePath);

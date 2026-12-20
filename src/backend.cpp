@@ -5,6 +5,7 @@
 #include "range.h"
 #include "report.h"
 #include "sipalg.h"
+#include "tailscale.h"
 #include "wol.h"
 
 #include <QClipboard>
@@ -17,6 +18,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUrl>
@@ -452,6 +454,9 @@ void Backend::seedOfflineFavorites() {
 
 void Backend::ingestDiscoveredHost(sweep::HostRecord record) {
     record.online = true;
+    if (record.hostname.isEmpty() && m_tailscaleHostnames.contains(record.ip)) {
+        record.hostname = m_tailscaleHostnames.value(record.ip);
+    }
     record.newlyDiscovered = m_history.isNewHost(record.ip, record.mac);
     if (m_favorites.isFavorite(record.ip)) {
         record.favorite = true;
@@ -463,19 +468,44 @@ void Backend::ingestDiscoveredHost(sweep::HostRecord record) {
 void Backend::refreshLocalSubnets() {
     const auto subnets = sweep::detectLocalSubnets();
     QStringList cidrs;
-    cidrs.reserve(subnets.size());
+    cidrs.reserve(subnets.size() + 1);
     for (const auto &subnet : subnets) {
         if (!cidrs.contains(subnet.cidr)) {
             cidrs.append(subnet.cidr);
         }
     }
+    // Always default to a physical LAN subnet (never auto-select Tailscale on client networks).
+    if (m_targetRange.isEmpty() && !cidrs.isEmpty()) {
+        setTargetRange(cidrs.first());
+    }
+    // Append Tailscale at the end of the picker only as an explicit opt-in option.
+    if (sweep::isTailscaleSocketAvailable() && !cidrs.contains(QStringLiteral("Tailscale"))) {
+        cidrs.append(QStringLiteral("Tailscale"));
+    }
     if (m_detectedSubnets != cidrs) {
         m_detectedSubnets = cidrs;
         emit detectedSubnetsChanged();
     }
-    if (m_targetRange.isEmpty() && !cidrs.isEmpty()) {
-        setTargetRange(cidrs.first());
+}
+
+void Backend::appendTargetRange(const QString &token) {
+    const QString clean = token.trimmed();
+    if (clean.isEmpty()) {
+        return;
     }
+    const QString existing = m_targetRange.trimmed();
+    if (existing.isEmpty()) {
+        setTargetRange(clean);
+        return;
+    }
+    static const QRegularExpression separator(QStringLiteral("[,;\\r\\n]+"));
+    const QStringList parts = existing.split(separator, Qt::SkipEmptyParts);
+    for (const QString &part : parts) {
+        if (part.trimmed().compare(clean, Qt::CaseInsensitive) == 0) {
+            return;
+        }
+    }
+    setTargetRange(existing + QStringLiteral(", ") + clean);
 }
 
 void Backend::startScan() {
@@ -498,6 +528,8 @@ void Backend::startScan() {
     setLastError({});
     setNotice({});
     m_lastDrift = {};
+    m_lastScanUsedTailscale = parsed.usedTailscale;
+    m_tailscaleHostnames = parsed.tailscaleHostnames;
     m_activeNetworkKey = resolveNetworkKeyForTarget();
     m_lastTargetIps.clear();
     m_lastTargetIps.reserve(parsed.hosts.size());
@@ -724,7 +756,11 @@ sweep::ReportContext Backend::buildReportContext() const {
     ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
     ctx.sipReflectorHost = m_sipReflectorHost;
     ctx.sipAlgStatus = m_sipAlgState;
-    ctx.lanContext = sweep::collectLanContext(m_scanConfig.arpTablePath);
+    ctx.lanContext = sweep::collectLanContext(
+        m_scanConfig.arpTablePath,
+        QStringLiteral("/proc/net/route"),
+        QStringLiteral("/etc/resolv.conf"),
+        m_lastScanUsedTailscale);
     ctx.drift = m_lastDrift;
     ctx.ipv6Neighbors = m_demoMode ? m_demoIpv6 : m_scanner.lastIpv6Neighbors();
     ctx.wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();

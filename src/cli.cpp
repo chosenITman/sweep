@@ -78,8 +78,9 @@ void printUsage() {
         << "Examples:\n"
         << "  sweep scan > lan-scan.txt\n"
         << "  sweep scan --json > lan-scan.json\n"
-        << "  sweep scan | tee lan-scan.log\n"
-        << "  sweep scan 192.168.1.0/24 --ports \"22, 80, Proxmox:8006\"\n";
+        << "  sweep scan 192.168.20.0/24,10.10.0.10 --ports \"22, 80, Proxmox:8006\"\n"
+        << "  sweep scan 192.168.20.* --fresh\n"
+        << "  sweep scan tailscale --json\n";
 }
 
 int runSubnets(const QStringList &args) {
@@ -402,11 +403,18 @@ int runScan(const QStringList &args, const QString &version) {
     Scanner scanner;
     QEventLoop loop;
 
+    auto upsertWithTailscaleFallback = [&model, &parsedRange](HostRecord rec) {
+        if (rec.hostname.isEmpty() && parsedRange.tailscaleHostnames.contains(rec.ip)) {
+            rec.hostname = parsedRange.tailscaleHostnames.value(rec.ip);
+        }
+        model.upsertHost(rec);
+    };
+
     QObject::connect(&scanner, &Scanner::hostFound, &model,
-                     [&model](const HostRecord &rec) { model.upsertHost(rec); },
+                     upsertWithTailscaleFallback,
                      Qt::QueuedConnection);
     QObject::connect(&scanner, &Scanner::hostUpdated, &model,
-                     [&model](const HostRecord &rec) { model.upsertHost(rec); },
+                     upsertWithTailscaleFallback,
                      Qt::QueuedConnection);
     QObject::connect(&scanner, &Scanner::finished, &loop,
                      [&loop](bool) { loop.quit(); },
@@ -441,7 +449,11 @@ int runScan(const QStringList &args, const QString &version) {
         ctx.range = targetSpec;
         ctx.totalTargets = parsedRange.hosts.size();
         ctx.activeArpAvailable = scanner.lastActiveArpAvailable();
-        ctx.lanContext = collectLanContext(config.arpTablePath);
+        ctx.lanContext = collectLanContext(
+            config.arpTablePath,
+            QStringLiteral("/proc/net/route"),
+            QStringLiteral("/etc/resolv.conf"),
+            parsedRange.usedTailscale);
         ctx.drift = freshScan ? AuditDriftSummary{} : computeAuditDrift(baseline, model.records(), targetIps);
         ctx.ipv6Neighbors = scanner.lastIpv6Neighbors();
         ctx.wave2 = scanner.lastWave2Audit();

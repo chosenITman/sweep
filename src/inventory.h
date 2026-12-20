@@ -122,9 +122,11 @@ bool parseDefaultGatewayFromRouteTable(const QString &routeContent,
 QStringList parseResolvConfNameservers(const QString &resolvContent);
 
 // Captures scanner-side LAN environment (gateway, DNS, interfaces, OS, ARP count).
+// Excludes Tailscale tunnel interfaces by default so client audit reports never leak personal 100.x IPs.
 LanContextInfo collectLanContext(const QString &arpTablePath = QStringLiteral("/proc/net/arp"),
                                  const QString &routePath = QStringLiteral("/proc/net/route"),
-                                 const QString &resolvPath = QStringLiteral("/etc/resolv.conf"));
+                                 const QString &resolvPath = QStringLiteral("/etc/resolv.conf"),
+                                 bool includeTailscaleInterface = false);
 
 } // namespace sweep
 

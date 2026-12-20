@@ -1,8 +1,11 @@
 #include "range.h"
 
+#include "tailscale.h"
+
 #include <QHostAddress>
 #include <QNetworkAddressEntry>
 #include <QNetworkInterface>
+#include <QRegularExpression>
 #include <QStringList>
 
 #include <algorithm>
@@ -29,11 +32,47 @@ bool appendRange(quint32 start, quint32 end, int maxHosts, QVector<quint32> *hos
     return true;
 }
 
-bool parseToken(const QString &rawToken, int maxHosts, QVector<quint32> *hosts, QString *error) {
+bool parseToken(const QString &rawToken,
+                int maxHosts,
+                const QString &tailscaleSocketPath,
+                RangeParseResult *result) {
     const QString token = rawToken.trimmed();
     if (token.isEmpty()) {
-        *error = QStringLiteral("Empty target entry");
+        result->error = QStringLiteral("Empty target entry");
         return false;
+    }
+
+    // Opt-in Tailscale tailnet expansion ("tailscale", "100.*", or "100.64.0.0/10").
+    if (isTailscaleTargetToken(token)) {
+        QVector<TailscalePeer> peers;
+        QString tsErr;
+        if (!queryTailscalePeers(&peers, &tsErr, tailscaleSocketPath)) {
+            result->error = tsErr.isEmpty() ? QStringLiteral("Could not query Tailscale peers") : tsErr;
+            return false;
+        }
+        if (static_cast<quint64>(result->hosts.size()) + static_cast<quint64>(peers.size())
+            > static_cast<quint64>(maxHosts)) {
+            result->error = QStringLiteral("Target range exceeds maximum of %1 hosts").arg(maxHosts);
+            return false;
+        }
+        result->usedTailscale = true;
+        result->hosts.reserve(result->hosts.size() + peers.size());
+        for (const TailscalePeer &peer : peers) {
+            result->hosts.append(peer.ipValue);
+            if (!peer.hostname.isEmpty()) {
+                result->tailscaleHostnames.insert(peer.ip, peer.hostname);
+            }
+        }
+        return true;
+    }
+
+    // Wildcard /24 shorthand: a.b.c.* -> a.b.c.1 - a.b.c.254
+    if (token.endsWith(QLatin1String(".*"))) {
+        const QString base = token.left(token.size() - 2) + QStringLiteral(".0");
+        quint32 network = 0;
+        if (parseIpv4(base, &network)) {
+            return appendRange(network + 1U, network + 254U, maxHosts, &result->hosts, &result->error);
+        }
     }
 
     // CIDR notation: a.b.c.d/prefix
@@ -43,13 +82,13 @@ bool parseToken(const QString &rawToken, int maxHosts, QVector<quint32> *hosts, 
         const QString prefixPart = token.mid(slash + 1).trimmed();
         quint32 ip = 0;
         if (!parseIpv4(ipPart, &ip)) {
-            *error = QStringLiteral("Invalid CIDR IP address: %1").arg(token);
+            result->error = QStringLiteral("Invalid CIDR IP address: %1").arg(token);
             return false;
         }
         bool ok = false;
         const int prefix = prefixPart.toInt(&ok);
         if (!ok || prefix < 0 || prefix > 32) {
-            *error = QStringLiteral("Invalid CIDR prefix length: %1").arg(token);
+            result->error = QStringLiteral("Invalid CIDR prefix length: %1").arg(token);
             return false;
         }
 
@@ -58,13 +97,13 @@ bool parseToken(const QString &rawToken, int maxHosts, QVector<quint32> *hosts, 
         const quint32 broadcast = network | ~mask;
 
         if (prefix == 32) {
-            return appendRange(network, network, maxHosts, hosts, error);
+            return appendRange(network, network, maxHosts, &result->hosts, &result->error);
         }
         if (prefix == 31) {
             // RFC 3021 point-to-point links use both addresses as hosts.
-            return appendRange(network, broadcast, maxHosts, hosts, error);
+            return appendRange(network, broadcast, maxHosts, &result->hosts, &result->error);
         }
-        return appendRange(network + 1U, broadcast - 1U, maxHosts, hosts, error);
+        return appendRange(network + 1U, broadcast - 1U, maxHosts, &result->hosts, &result->error);
     }
 
     // Dash range: a.b.c.d-e.f.g.h or shorthand a.b.c.d-e
@@ -74,35 +113,35 @@ bool parseToken(const QString &rawToken, int maxHosts, QVector<quint32> *hosts, 
         const QString right = token.mid(dash + 1).trimmed();
         quint32 startIp = 0;
         if (!parseIpv4(left, &startIp)) {
-            *error = QStringLiteral("Invalid start IP in range: %1").arg(token);
+            result->error = QStringLiteral("Invalid start IP in range: %1").arg(token);
             return false;
         }
 
         quint32 endIp = 0;
         if (right.contains('.')) {
             if (!parseIpv4(right, &endIp)) {
-                *error = QStringLiteral("Invalid end IP in range: %1").arg(token);
+                result->error = QStringLiteral("Invalid end IP in range: %1").arg(token);
                 return false;
             }
         } else {
             bool ok = false;
             const int lastOctet = right.toInt(&ok);
             if (!ok || lastOctet < 0 || lastOctet > 255) {
-                *error = QStringLiteral("Invalid end octet in range: %1").arg(token);
+                result->error = QStringLiteral("Invalid end octet in range: %1").arg(token);
                 return false;
             }
             endIp = (startIp & 0xFFFFFF00U) | static_cast<quint32>(lastOctet);
         }
-        return appendRange(startIp, endIp, maxHosts, hosts, error);
+        return appendRange(startIp, endIp, maxHosts, &result->hosts, &result->error);
     }
 
     // Single IPv4 address.
     quint32 single = 0;
     if (!parseIpv4(token, &single)) {
-        *error = QStringLiteral("Invalid IPv4 target: %1").arg(token);
+        result->error = QStringLiteral("Invalid IPv4 target: %1").arg(token);
         return false;
     }
-    return appendRange(single, single, maxHosts, hosts, error);
+    return appendRange(single, single, maxHosts, &result->hosts, &result->error);
 }
 
 } // namespace
@@ -146,7 +185,9 @@ bool parseIpv4(const QString &text, quint32 *out) {
     return true;
 }
 
-RangeParseResult parseTargetRange(const QString &spec, int maxHosts) {
+RangeParseResult parseTargetRange(const QString &spec,
+                                  int maxHosts,
+                                  const QString &tailscaleSocketPath) {
     RangeParseResult result;
     if (maxHosts <= 0) {
         result.error = QStringLiteral("Maximum host limit must be positive");
@@ -159,16 +200,32 @@ RangeParseResult parseTargetRange(const QString &spec, int maxHosts) {
         return result;
     }
 
-    const QStringList tokens = trimmed.split(',');
+    static const QRegularExpression separator(QStringLiteral("[,;\\r\\n]+"));
+    const QStringList tokens = trimmed.split(separator, Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) {
+        result.error = QStringLiteral("Target range is empty");
+        return result;
+    }
+
     for (const QString &token : tokens) {
-        if (!parseToken(token, maxHosts, &result.hosts, &result.error)) {
+        if (!parseToken(token, maxHosts, tailscaleSocketPath, &result)) {
             result.hosts.clear();
+            result.tailscaleHostnames.clear();
+            result.usedTailscale = false;
             return result;
         }
     }
 
     std::sort(result.hosts.begin(), result.hosts.end());
     result.hosts.erase(std::unique(result.hosts.begin(), result.hosts.end()), result.hosts.end());
+    if (!result.usedTailscale) {
+        for (const quint32 ipVal : result.hosts) {
+            if (isTailscaleIpv4(ipVal)) {
+                result.usedTailscale = true;
+                break;
+            }
+        }
+    }
     result.ok = !result.hosts.isEmpty();
     return result;
 }
@@ -181,6 +238,11 @@ QVector<LocalSubnet> detectLocalSubnets() {
         const auto flags = iface.flags();
         if (!(flags & QNetworkInterface::IsUp) || !(flags & QNetworkInterface::IsRunning)
             || (flags & QNetworkInterface::IsLoopBack)) {
+            continue;
+        }
+        // Never auto-select Tailscale overlay tunnels as a default LAN subnet;
+        // Tailscale is strictly opt-in via the "Tailscale" target token or picker entry.
+        if (iface.name().startsWith(QLatin1String("tailscale"), Qt::CaseInsensitive)) {
             continue;
         }
 

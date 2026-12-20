@@ -40,9 +40,12 @@
 #include "report.h"
 #include "scanner.h"
 #include "snmp.h"
+#include "tailscale.h"
 #include "theme.h"
 #include "translator.h"
 #include "wol.h"
+
+#include <thread>
 
 namespace {
 
@@ -1999,6 +2002,114 @@ private slots:
         QJsonObject resetRun;
         QVERIFY(runCliIsolated({"scan", "127.0.0.1/32", "--reset-baseline", "--no-mdns", "--no-services", "--no-names", "--json"}, &resetRun));
         QVERIFY(resetRun.value("drift").toObject().value("missingHosts").toArray().isEmpty());
+    }
+
+    void wildcardsMultiRangeAndOptInTailscale() {
+        using namespace sweep;
+
+        // 1. Wildcard /24 and multi-range separators (comma, semicolon, newline).
+        const auto multi = parseTargetRange("192.168.20.*; 10.10.0.10\n192.168.20.10");
+        QVERIFY2(multi.ok, qPrintable(multi.error));
+        QVERIFY(!multi.usedTailscale);
+        QCOMPARE(multi.hosts.size(), 255); // 254 from 192.168.20.* + 10.10.0.10 (192.168.20.10 deduped)
+        QCOMPARE(ipv4ToString(multi.hosts.first()), QString("10.10.0.10"));
+        QCOMPARE(ipv4ToString(multi.hosts.last()), QString("192.168.20.254"));
+
+        // 2. Pure Tailscale JSON status parser.
+        const QByteArray statusJson = R"({
+            "BackendState": "Running",
+            "Self": {
+                "HostName": "omarchy",
+                "DNSName": "omarchy.tailnet.ts.net.",
+                "OS": "linux",
+                "TailscaleIPs": ["100.66.81.4", "fd7a:115c::1"]
+            },
+            "Peer": {
+                "node1": {
+                    "HostName": "nas",
+                    "DNSName": "nas.tailnet.ts.net.",
+                    "OS": "linux",
+                    "Online": true,
+                    "TailscaleIPs": ["100.80.24.90"]
+                },
+                "node2": {
+                    "HostName": "ipv6-only",
+                    "TailscaleIPs": ["fd7a:115c::2"]
+                }
+            }
+        })";
+
+        QVector<TailscalePeer> peers;
+        QString parseErr;
+        QVERIFY2(parseTailscaleStatusJson(statusJson, &peers, &parseErr), qPrintable(parseErr));
+        QCOMPARE(peers.size(), 2);
+        QCOMPARE(peers.at(0).ip, QString("100.66.81.4"));
+        QCOMPARE(peers.at(0).hostname, QString("omarchy.tailnet.ts.net"));
+        QCOMPARE(peers.at(1).ip, QString("100.80.24.90"));
+        QCOMPARE(peers.at(1).hostname, QString("nas.tailnet.ts.net"));
+
+        // 3. Mock tailscaled Unix domain socket for opt-in "tailscale" / "100.*" / "100.64.0.0/10".
+        QTemporaryDir dir;
+        const QString sockPath = dir.filePath("tailscaled.sock");
+        QLocalServer server;
+        QVERIFY(server.listen(sockPath));
+        QObject::connect(&server, &QLocalServer::newConnection, &server, [&]() {
+            while (QLocalSocket *client = server.nextPendingConnection()) {
+                QObject::connect(client, &QLocalSocket::readyRead, client, [client, statusJson]() {
+                    client->readAll();
+                    const QByteArray resp =
+                        "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: " + QByteArray::number(statusJson.size()) + "\r\n"
+                        "Connection: close\r\n\r\n" + statusJson;
+                    client->write(resp);
+                    client->flush();
+                    client->disconnectFromServer();
+                });
+            }
+        });
+
+        // Query runs synchronously in a worker thread while Qt event loop serves QLocalServer.
+        RangeParseResult tsResult;
+        RangeParseResult starResult;
+        RangeParseResult mixedResult;
+        QEventLoop loop;
+        std::thread worker([&]() {
+            tsResult = parseTargetRange("tailscale", kDefaultMaxHosts, sockPath);
+            starResult = parseTargetRange("100.*", kDefaultMaxHosts, sockPath);
+            mixedResult = parseTargetRange("192.168.20.5, 100.64.0.0/10", kDefaultMaxHosts, sockPath);
+            QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
+        });
+        loop.exec();
+        worker.join();
+
+        QVERIFY2(tsResult.ok, qPrintable(tsResult.error));
+        QVERIFY(tsResult.usedTailscale);
+        QCOMPARE(tsResult.hosts.size(), 2);
+        QCOMPARE(tsResult.tailscaleHostnames.value("100.80.24.90"), QString("nas.tailnet.ts.net"));
+
+        QVERIFY2(starResult.ok, qPrintable(starResult.error));
+        QVERIFY(starResult.usedTailscale);
+        QCOMPARE(starResult.hosts.size(), 2);
+
+        QVERIFY2(mixedResult.ok, qPrintable(mixedResult.error));
+        QVERIFY(mixedResult.usedTailscale);
+        QCOMPARE(mixedResult.hosts.size(), 3); // 100.66.81.4, 100.80.24.90, 192.168.20.5
+
+        // 4. Dedicated baseline key for Tailscale, completely isolated from LAN baselines.
+        QCOMPARE(resolveCurrentNetworkKey("tailscale"), QString("tailscale"));
+        QCOMPARE(resolveCurrentNetworkKey("100.*"), QString("tailscale"));
+        QCOMPARE(resolveCurrentNetworkKey("100.64.0.0/10"), QString("tailscale"));
+
+        // 5. Backend::appendTargetRange deduplicates and formats cleanly.
+        Backend backend(new FakeFilePicker, dir.filePath("f.json"), dir.filePath("h.json"), dir.filePath("p.json"));
+        backend.setTargetRange("192.168.20.0/24");
+        backend.appendTargetRange("10.10.0.10");
+        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10"));
+        backend.appendTargetRange("10.10.0.10"); // duplicate ignored
+        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10"));
+        backend.appendTargetRange("Tailscale");
+        QCOMPARE(backend.targetRange(), QString("192.168.20.0/24, 10.10.0.10, Tailscale"));
     }
 };
 

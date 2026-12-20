@@ -30,7 +30,8 @@ Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick i
 ## Full Feature Breakdown
 
 ### 1. Fast Native LAN Discovery
-- **Automatic subnet detection & flexible targeting:** Auto-detects active non-loopback IPv4 subnets and accepts CIDR notation (`192.168.1.0/24`), full or short dash ranges (`192.168.1.1-254`), comma-separated lists, and single IPv4 hosts (safety cap: 4,096 targets per scan).
+- **Automatic subnet detection & flexible targeting:** Auto-detects active physical LAN IPv4 subnets (excluding Tailscale tunnels by default so client scans stay clean) and accepts CIDR notation (`192.168.20.0/24`), wildcard `/24` shorthand (`192.168.20.*`), full or short dash ranges (`192.168.1.1-254`), comma/semicolon/newline-separated lists (`192.168.20.0/24, 10.10.0.10`), and single IPv4 hosts (safety cap: 4,096 targets per scan).
+- **Opt-in Tailscale tailnet scanning:** Explicitly selecting **Tailscale** from the subnet picker (or entering `tailscale`, `100.*`, or `100.64.0.0/10`) queries `tailscaled`'s local Unix socket (`/run/tailscale/tailscaled.sock`) natively via `QLocalSocket` to scan your actual tailnet peers with a dedicated isolated baseline—never auto-included in client LAN scans or client audit reports.
 - **Unprivileged reachability sweep:** Up to 64 worker threads combine Linux unprivileged `SOCK_DGRAM` ICMP echo sockets with concurrent non-blocking TCP probes (`80`, `443`, `22`, `445`, `3389`, `139`). Even firewalled hosts that drop ICMP are detected via TCP replies/RSTs and kernel ARP resolution.
 - **MAC & IEEE OUI vendor resolution:** Reads `/proc/net/arp` natively and resolves manufacturers against the system IEEE OUI database (`/usr/share/hwdata/oui.txt` or `/usr/share/ieee-data/oui.txt`) with an embedded fallback table.
 - **Multi-protocol name resolution:** Resolves hostnames via Reverse DNS (`getnameinfo`), native RFC 1002 UDP 137 NetBIOS `NBSTAT` (hostname + workgroup), and native RFC 6762 mDNS / DNS-SD (`.local` hostnames and advertised services over UDP 5353 without requiring root).
@@ -188,6 +189,12 @@ sweep scan 192.168.1.0/24 --audit --print
 
 # Loopback discovery via key-based SSH fallback on a homelab subnet
 sweep scan --profile Homelab --loopback-ssh --ssh-user admin --json
+
+# Multi-range & wildcard scan with fresh baseline (no drift alerts)
+sweep scan "192.168.20.0/24, 10.10.0.10" --fresh
+
+# Opt-in Tailscale tailnet scan (queries local tailscaled.sock natively)
+sweep scan tailscale --json
 
 # Custom TCP port scan
 sweep scan 192.168.1.0/24 --ports "22, 80, 443, Proxmox:8006, Forgejo:3000"

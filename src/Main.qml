@@ -201,7 +201,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 120
                         text: backend.targetRange
-                        placeholderText: qsTr("Target range (e.g. 192.168.1.0/24)")
+                        placeholderText: qsTr("Target ranges (e.g. 192.168.1.0/24, 10.10.0.10)")
                         selectByMouse: true
                         onTextEdited: backend.targetRange = text
                         onAccepted: {
@@ -214,12 +214,28 @@ ApplicationWindow {
                     ComboBox {
                         id: subnetPicker
                         objectName: "subnetPicker"
-                        visible: backend.detectedSubnets.length > 1
+                        visible: backend.detectedSubnets.length > 0
                         Layout.preferredWidth: 168
                         model: backend.detectedSubnets
                         Material.roundedScale: theme.radius
                         onActivated: {
                             backend.targetRange = currentText
+                            contentRoot.forceActiveFocus()
+                        }
+                    }
+
+                    Button {
+                        id: appendRangeButton
+                        objectName: "appendRangeButton"
+                        visible: backend.detectedSubnets.length > 0
+                        text: "+"
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Append selected subnet to target ranges")
+                        Material.roundedScale: theme.radius
+                        focusPolicy: Qt.NoFocus
+                        Layout.preferredWidth: 40
+                        onClicked: {
+                            backend.appendTargetRange(subnetPicker.currentText)
                             contentRoot.forceActiveFocus()
                         }
                     }
@@ -1349,6 +1365,14 @@ ApplicationWindow {
             LayoutMirroring.childrenInherit: true
 
             Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: win.mutedColor
+                font.pixelSize: 11
+                text: qsTr("Save named presets of target ranges and custom TCP ports for quick reuse.")
+            }
+
+            Label {
                 visible: backend.profileNames.length > 0
                 text: qsTr("Saved profiles")
                 color: win.mutedColor
@@ -1411,7 +1435,7 @@ ApplicationWindow {
                 id: profileRangeField
                 objectName: "profileRangeField"
                 Layout.fillWidth: true
-                placeholderText: qsTr("Target range (e.g. 192.168.1.0/24)")
+                placeholderText: qsTr("Target ranges (e.g. 192.168.1.0/24, 10.10.0.10)")
                 selectByMouse: true
             }
 

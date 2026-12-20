@@ -434,7 +434,8 @@ QStringList parseResolvConfNameservers(const QString &resolvContent) {
 
 LanContextInfo collectLanContext(const QString &arpTablePath,
                                  const QString &routePath,
-                                 const QString &resolvPath) {
+                                 const QString &resolvPath,
+                                 bool includeTailscaleInterface) {
     LanContextInfo ctx;
     ctx.scannerHostname = QHostInfo::localHostName();
     ctx.scannerOs = QStringLiteral("%1 (%2 %3)")
@@ -460,6 +461,10 @@ LanContextInfo collectLanContext(const QString &arpTablePath,
     for (const QNetworkInterface &iface : ifaces) {
         const auto flags = iface.flags();
         if (!flags.testFlag(QNetworkInterface::IsUp)) {
+            continue;
+        }
+        if (!includeTailscaleInterface
+            && iface.name().startsWith(QLatin1String("tailscale"), Qt::CaseInsensitive)) {
             continue;
         }
         LocalInterfaceDetail detail;

@@ -150,6 +150,7 @@ public:
     Q_INVOKABLE void stopScan();
     Q_INVOKABLE void toggleScan();
     Q_INVOKABLE void refreshLocalSubnets();
+    Q_INVOKABLE void appendTargetRange(const QString &token);
 
     Q_INVOKABLE bool toggleFavorite(const QString &ip);
     Q_INVOKABLE void toggleFavoritesOnly();
@@ -225,8 +226,10 @@ private:
     QVector<sweep::Ipv6Neighbor> m_demoIpv6;
     bool m_demoMode = false;
     bool m_freshScan = false;
+    bool m_lastScanUsedTailscale = false;
     QString m_activeNetworkKey;
     QSet<QString> m_lastTargetIps;
+    QHash<QString, QString> m_tailscaleHostnames;
 
     sweep::FilePicker *m_filePicker = nullptr;
     sweep::FavoritesStore m_favorites;
