@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes to **Omalanscan** are documented in this file.
+All notable changes to **Sweep** are documented in this file.
 
 ## [1.0.0] — 2026-12-12
 
-First full production release of Omalanscan — a 100% native C++17 / Qt 6 Quick LAN scanner, network diagnostics suite, full network audit engine, and headless CLI for Omarchy.
+First full production release of Sweep (formerly **Omalanscan**) — a 100% native C++17 / Qt 6 Quick LAN scanner, network diagnostics suite, full network audit engine, and headless CLI for Omarchy. Existing `~/.local/share/omalanscan/` user data (`favorites.json`, `known-hosts.json`, `profiles.json`) is migrated automatically into `~/.local/share/sweep/` on first run.
 
 ### Added
 - **Wave 1 Network Audit — Security Posture & Baseline Drift:**
@@ -34,5 +34,5 @@ First full production release of Omalanscan — a 100% native C++17 / Qt 6 Quick
 - Native RFC 6762 mDNS / Bonjour `.local` hostname and DNS-SD service discovery.
 - Scan history & `NEW` newly joined device indicator (`known-hosts.json`).
 - Custom TCP port lists & named scan profiles (`profiles.json`, `P`).
-- Zero-display headless CLI (`omalanscan scan`, `subnets`, `wol`, `--help`, `--version`).
+- Zero-display headless CLI (`sweep scan`, `subnets`, `wol`, `--help`, `--version`).
 - Core multi-threaded native C++17 LAN scanner, `/proc/net/arp`, IEEE OUI lookup, NetBIOS `NBSTAT`, Omarchy theme/language live integration, and offline unit & QML tests.

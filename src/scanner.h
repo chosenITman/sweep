@@ -17,7 +17,7 @@
 #include <mutex>
 #include <thread>
 
-namespace omalanscan {
+namespace sweep {
 
 // Tunable timeouts and concurrency limits for the native multi-threaded scanner.
 struct ScanConfig {
@@ -80,10 +80,10 @@ public:
     void stop();
 
 signals:
-    void hostFound(const omalanscan::HostRecord &record);
-    void hostUpdated(const omalanscan::HostRecord &record);
-    void duplicateIpFound(const omalanscan::DuplicateIpConflict &conflict);
-    void loopbacksFound(const omalanscan::HostLoopbackReport &report);
+    void hostFound(const sweep::HostRecord &record);
+    void hostUpdated(const sweep::HostRecord &record);
+    void duplicateIpFound(const sweep::DuplicateIpConflict &conflict);
+    void loopbacksFound(const sweep::HostLoopbackReport &report);
     void progressChanged(int scanned, int total);
     void finished(bool cancelled);
 
@@ -104,4 +104,4 @@ private:
     std::thread m_coordinator;
 };
 
-} // namespace omalanscan
+} // namespace sweep

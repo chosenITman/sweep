@@ -10,7 +10,7 @@
 
 #include <atomic>
 
-namespace omalanscan {
+namespace sweep {
 
 // Hostname and service metadata resolved natively via RFC 6762 mDNS / DNS-SD (UDP 5353).
 struct MdnsHostInfo {
@@ -62,4 +62,4 @@ QString queryMdnsReverseName(quint32 ipv4HostOrder, int timeoutMs = 250);
 QHash<quint32, MdnsHostInfo> discoverMdnsHosts(int timeoutMs = 400,
                                                const std::atomic<bool> *cancel = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep

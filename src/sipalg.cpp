@@ -10,7 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace omalanscan {
+namespace sweep {
 
 QByteArray buildSipOptionsPayload(const QString &localIp,
                                   uint16_t localPort,
@@ -20,7 +20,7 @@ QByteArray buildSipOptionsPayload(const QString &localIp,
     const QByteArray sdp =
         QStringLiteral(
             "v=0\r\n"
-            "o=omalanscan 0 0 IN IP4 %1\r\n"
+            "o=sweep 0 0 IN IP4 %1\r\n"
             "s=SIP ALG Check\r\n"
             "c=IN IP4 %1\r\n"
             "t=0 0\r\n"
@@ -33,11 +33,11 @@ QByteArray buildSipOptionsPayload(const QString &localIp,
         QStringLiteral(
             "OPTIONS sip:alg-check@%1:%2 SIP/2.0\r\n"
             "Via: SIP/2.0/UDP %3:%4;branch=z9hG4bK%5;rport\r\n"
-            "From: <sip:omalanscan@%3:%4>;tag=%5\r\n"
+            "From: <sip:sweep@%3:%4>;tag=%5\r\n"
             "To: <sip:alg-check@%1:%2>\r\n"
             "Call-ID: %5@%3\r\n"
             "CSeq: 1 OPTIONS\r\n"
-            "Contact: <sip:omalanscan@%3:%4>\r\n"
+            "Contact: <sip:sweep@%3:%4>\r\n"
             "Content-Type: application/sdp\r\n"
             "Content-Length: %6\r\n"
             "\r\n")
@@ -145,4 +145,4 @@ SipAlgStatus checkSipAlg(const QString &reflectorHost,
     return evaluateSipAlgReply(payload, QByteArray(buf, static_cast<qsizetype>(n)));
 }
 
-}  // namespace omalanscan
+}  // namespace sweep

@@ -11,7 +11,7 @@
 #include <cerrno>
 #include <cstring>
 
-namespace omalanscan {
+namespace sweep {
 
 QByteArray buildWakeOnLanPacket(const QString &mac) {
     const QString normalized = normalizeMac(mac);
@@ -93,4 +93,4 @@ bool sendWakeOnLan(const QString &mac, const QString &broadcastIp, quint16 port,
     return true;
 }
 
-} // namespace omalanscan
+} // namespace sweep

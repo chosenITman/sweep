@@ -9,7 +9,7 @@
 #include <QUrl>
 #include <QVariantList>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -59,14 +59,14 @@ QDBusArgument &operator<<(QDBusArgument &arg, const PortalFilter &filter) {
 
 } // namespace
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::PortalFilterRule)
-Q_DECLARE_METATYPE(omalanscan::PortalFilter)
-Q_DECLARE_METATYPE(QList<omalanscan::PortalFilterRule>)
-Q_DECLARE_METATYPE(QList<omalanscan::PortalFilter>)
+Q_DECLARE_METATYPE(sweep::PortalFilterRule)
+Q_DECLARE_METATYPE(sweep::PortalFilter)
+Q_DECLARE_METATYPE(QList<sweep::PortalFilterRule>)
+Q_DECLARE_METATYPE(QList<sweep::PortalFilter>)
 
-namespace omalanscan {
+namespace sweep {
 
 PortalFilePicker::PortalFilePicker(QObject *parent)
     : FilePicker(parent)
@@ -100,7 +100,7 @@ void PortalFilePicker::saveFile(const QString &title,
         return;
     }
 
-    const QString token = QStringLiteral("omalanscan_%1").arg(QRandomGenerator::global()->generate());
+    const QString token = QStringLiteral("sweep_%1").arg(QRandomGenerator::global()->generate());
     QString sender = bus.baseService();
     if (sender.startsWith(':')) {
         sender.remove(0, 1);
@@ -196,4 +196,4 @@ void PortalFilePicker::finishPending(const QString &path, const QString &error) 
     }
 }
 
-} // namespace omalanscan
+} // namespace sweep

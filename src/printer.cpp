@@ -10,7 +10,7 @@
 #include <QSaveFile>
 #include <QTextDocument>
 
-namespace omalanscan {
+namespace sweep {
 
 QStringList availablePrinters() {
     return QPrinterInfo::availablePrinterNames();
@@ -36,8 +36,8 @@ bool exportAuditPdfToFile(const QString &html,
     }
 
     QPdfWriter writer(&buffer);
-    writer.setTitle(QStringLiteral("Omalanscan Network Audit Report"));
-    writer.setCreator(QStringLiteral("Omalanscan"));
+    writer.setTitle(QStringLiteral("Sweep Network Audit Report"));
+    writer.setCreator(QStringLiteral("Sweep"));
     writer.setResolution(150);
     writer.setPageLayout(QPageLayout(
         QPageSize(QPageSize::Letter),
@@ -89,7 +89,7 @@ bool printAuditToPrinter(const QString &html,
     }
 
     QPrinter printer(info, QPrinter::HighResolution);
-    printer.setDocName(QStringLiteral("Omalanscan Network Audit Report"));
+    printer.setDocName(QStringLiteral("Sweep Network Audit Report"));
     printer.setPageLayout(QPageLayout(
         QPageSize(QPageSize::Letter),
         QPageLayout::Landscape,
@@ -109,4 +109,4 @@ bool printAuditToPrinter(const QString &html,
     return true;
 }
 
-} // namespace omalanscan
+} // namespace sweep

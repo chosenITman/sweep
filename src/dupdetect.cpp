@@ -24,7 +24,7 @@
 #include <chrono>
 #include <cstring>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -580,4 +580,4 @@ bool sendSubnetBroadcastPing(quint32 broadcastIpv4HostOrder,
     return true;
 }
 
-} // namespace omalanscan
+} // namespace sweep

@@ -28,6 +28,7 @@
 #include "history.h"
 #include "hostmodel.h"
 #include "inventory.h"
+#include "jsonstore.h"
 #include "loopback.h"
 #include "printer.h"
 #include "report.h"
@@ -187,7 +188,7 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
     return found;
 }
 
-class FakeFilePicker : public omalanscan::FilePicker {
+class FakeFilePicker : public sweep::FilePicker {
 public:
     QString pathToReturn;
     int calls = 0;
@@ -203,14 +204,14 @@ public:
 
 } // namespace
 
-class OmalanscanTests : public QObject {
+class SweepTests : public QObject {
     Q_OBJECT
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
     void rangeParsesCidrDashAndSingle() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         const auto cidr24 = parseTargetRange("192.0.2.0/24");
         QVERIFY(cidr24.ok);
@@ -244,7 +245,7 @@ private slots:
     }
 
     void arpParsesProcNetArpFixture() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QCOMPARE(normalizeMac("aa:bb:cc:dd:ee:ff"), QString("AA:BB:CC:DD:EE:FF"));
         QCOMPARE(normalizeMac("AA-bb-CC-11-22-33"), QString("AA:BB:CC:11:22:33"));
@@ -279,7 +280,7 @@ private slots:
     }
 
     void ouiLooksUpVendors() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         const QString fixture =
             "OUI/MA-L                                                    Organization\n"
@@ -300,7 +301,7 @@ private slots:
     }
 
     void netbiosBuildsRequestAndDecodesResponse() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         const QByteArray req = buildNetBiosStatusRequest(0x4242);
         QCOMPARE(req.size(), 50);
@@ -342,7 +343,7 @@ private slots:
     }
 
     void mdnsBuildsQueriesAndDecodesPtrSrvARecords() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         quint32 ip77 = 0;
         QVERIFY(parseIpv4("192.0.2.77", &ip77));
@@ -447,7 +448,7 @@ private slots:
     }
 
     void wolBuildsValidMagicPacketAndSendsLoopback() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         const QByteArray packet = buildWakeOnLanPacket("aa-bb-cc-dd-ee-ff");
         QCOMPARE(packet.size(), 102);
@@ -475,7 +476,7 @@ private slots:
     }
 
     void hostModelSortsMergesAndFilters() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         HostModel model;
         HostFilterModel filter;
@@ -533,7 +534,7 @@ private slots:
     }
 
     void scannerProbesLoopbackServicesAndCompletesScan() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QCOMPARE(extractHttpSummary("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n<html><head><title>Proxmox VE</title></head></html>"),
                  QString("Proxmox VE"));
@@ -582,7 +583,7 @@ private slots:
     }
 
     void backendExportsCsvAtomicallyAndValidatesRange() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QTemporaryDir dir;
         Backend backend(nullptr, dir.filePath("favorites.json"), dir.filePath("known-hosts.json"), dir.filePath("profiles.json"));
@@ -665,7 +666,7 @@ private slots:
     }
 
     void inventoryParsesSystemInterfacesLldpAndLanContext() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QCOMPARE(formatTimeticks(123456700), QString("14d 6h 56m"));
         QCOMPARE(formatTimeticks(366100), QString("1h 1m"));
@@ -743,7 +744,7 @@ private slots:
     }
 
     void snmpEncodesDecodesV2cAndV3AndWalksMockAgent() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         // OID encode/decode & comparison.
         const QByteArray encOid = encodeSnmpOid("1.3.6.1.2.1.2.2.1.3.24");
@@ -848,7 +849,7 @@ private slots:
     }
 
     void duplicateIpDetectsPassiveArpFlappingActiveFramesAndSnmp() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         OuiDatabase oui;
         oui.loadBuiltinFallback();
@@ -920,7 +921,7 @@ private slots:
     }
 
     void loopbackDetectsSnmpMibsLocalAndCommandFallbacks() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         auto makeStrVb = [](const QString &oid, const QByteArray &s) {
             SnmpVarBind vb;
@@ -1046,7 +1047,7 @@ private slots:
             "127.0.0.1        0x1         0x2         00:1b:21:44:55:66     *        lo\n"
             "127.0.0.1        0x1         0x2         b8:27:eb:99:aa:bb     *        lo\n"));
 
-        const QString binary = QCoreApplication::applicationDirPath() + "/omalanscan";
+        const QString binary = QCoreApplication::applicationDirPath() + "/sweep";
         QProcess proc;
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.remove("DISPLAY");
@@ -1073,7 +1074,7 @@ private slots:
     }
 
     void favoritesPersistSeedOfflineAndSupportSharedMac() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QTemporaryDir dir;
         const QString favPath = dir.filePath("favorites.json");
@@ -1150,7 +1151,7 @@ private slots:
     }
 
     void historyDetectsNewHostsAfterBaseline() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         QTemporaryDir dir;
         const QString histPath = dir.filePath("known-hosts.json");
@@ -1191,7 +1192,7 @@ private slots:
     }
 
     void profilesParseCustomPortsAndPersist() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         const auto defaults = parsePortList("");
         QVERIFY(defaults.ok);
@@ -1232,7 +1233,7 @@ private slots:
     }
 
     void headlessCliRunsWithoutDisplay() {
-        const QString binary = QCoreApplication::applicationDirPath() + "/omalanscan";
+        const QString binary = QCoreApplication::applicationDirPath() + "/sweep";
         QVERIFY2(QFileInfo::exists(binary), qPrintable("Missing binary: " + binary));
 
         auto runHeadless = [&](const QStringList &args, QByteArray *out, QByteArray *err) {
@@ -1255,12 +1256,12 @@ private slots:
 
         QByteArray out, err;
         QCOMPARE(runHeadless({"--version"}, &out, &err), 0);
-        QVERIFY(out.contains("omalanscan 1.0.0"));
+        QVERIFY(out.contains("sweep 1.0.0"));
 
         QCOMPARE(runHeadless({"--help"}, &out, &err), 0);
-        QVERIFY(out.contains("omalanscan scan"));
-        QVERIFY(out.contains("omalanscan subnets"));
-        QVERIFY(out.contains("omalanscan wol"));
+        QVERIFY(out.contains("sweep scan"));
+        QVERIFY(out.contains("sweep subnets"));
+        QVERIFY(out.contains("sweep wol"));
 
         QCOMPARE(runHeadless({"subnets", "--json"}, &out, &err), 0);
         const QJsonDocument subnetsDoc = QJsonDocument::fromJson(out);
@@ -1618,7 +1619,7 @@ private slots:
     }
 
     void wave1AuditParsesSmbNtpIpv6AndComputesDriftAndFindings() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         // 1. SMB2 Negotiate request + synthetic response (SMB 3.1.1, signing enabled, not required)
         const QByteArray smbReq = buildSmb2NegotiateRequest();
@@ -1704,7 +1705,7 @@ private slots:
     }
 
     void wave2AuditParsesDhcpBridgeCamVlansRoutesAndCdp() {
-        using namespace omalanscan;
+        using namespace sweep;
 
         // 1. RFC 2131 DHCPDISCOVER builder + synthetic DHCPOFFER parser
         const QByteArray mac6 = QByteArray::fromHex("024f4d112233");
@@ -1815,7 +1816,7 @@ private slots:
         QCOMPARE(fullJson.value("switchCam").toArray().size(), 1);
 
         const QString html = buildAuditReportHtml(ctx, {host});
-        QVERIFY(html.contains("Omalanscan Network Audit Report"));
+        QVERIFY(html.contains("Sweep Network Audit Report"));
         QVERIFY(html.contains("core-sw01"));
         QVERIFY(html.contains("ap-lobby.lan"));
 
@@ -1829,7 +1830,47 @@ private slots:
         QVERIFY(bytes.startsWith("%PDF-"));
         QVERIFY(bytes.size() > 1500);
     }
+
+    void legacyDataMigration() {
+        using namespace sweep;
+
+        QTemporaryDir root;
+        const QString legacyDir = root.filePath("omalanscan");
+        const QString targetDir = root.filePath("sweep");
+        QVERIFY(QDir().mkpath(legacyDir));
+
+        // Seed legacy favorites and profiles.
+        QJsonArray favs;
+        favs.append(QJsonObject{{"ip", "192.0.2.10"}, {"hostname", "nas.lan"}});
+        QVERIFY(saveJsonArrayFile(legacyDir + "/favorites.json", favs));
+
+        QJsonArray profiles;
+        profiles.append(QJsonObject{{"name", "Homelab"}, {"targetRange", "192.0.2.0/24"}, {"portsSpec", "22, 443"}});
+        QVERIFY(saveJsonArrayFile(legacyDir + "/profiles.json", profiles));
+
+        // Pre-create a Sweep favorites file to ensure existing data is never overwritten.
+        QJsonArray existingFavs;
+        existingFavs.append(QJsonObject{{"ip", "192.0.2.99"}, {"hostname", "existing.lan"}});
+        QVERIFY(saveJsonArrayFile(targetDir + "/favorites.json", existingFavs));
+
+        // Only profiles.json should migrate; favorites.json stays intact.
+        QCOMPARE(migrateLegacyDataDir(targetDir, legacyDir), 1);
+
+        QJsonArray loadedFavs;
+        QVERIFY(loadJsonArrayFile(targetDir + "/favorites.json", &loadedFavs));
+        QCOMPARE(loadedFavs.size(), 1);
+        QCOMPARE(loadedFavs.at(0).toObject().value("ip").toString(), QString("192.0.2.99"));
+
+        QJsonArray loadedProfiles;
+        QVERIFY(loadJsonArrayFile(targetDir + "/profiles.json", &loadedProfiles));
+        QCOMPARE(loadedProfiles.size(), 1);
+        QCOMPARE(loadedProfiles.at(0).toObject().value("name").toString(), QString("Homelab"));
+
+        // Second run is a clean no-op, and missing legacy directory is safe.
+        QCOMPARE(migrateLegacyDataDir(targetDir, legacyDir), 0);
+        QCOMPARE(migrateLegacyDataDir(targetDir, root.filePath("does-not-exist")), 0);
+    }
 };
 
-QTEST_MAIN(OmalanscanTests)
-#include "omalanscan_tests.moc"
+QTEST_MAIN(SweepTests)
+#include "sweep_tests.moc"

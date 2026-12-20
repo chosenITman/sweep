@@ -6,7 +6,7 @@
 
 #include <optional>
 
-namespace omalanscan {
+namespace sweep {
 
 // Host identity returned by an RFC 1002 NetBIOS NBSTAT (UDP port 137) query.
 struct NetBiosInfo {
@@ -25,4 +25,4 @@ bool parseNetBiosStatusResponse(const QByteArray &packet, quint16 expectedTransa
 // and bounded poll() timeout. Safe to call from worker threads.
 std::optional<NetBiosInfo> queryNetBiosName(quint32 ipv4HostOrder, int timeoutMs = 400);
 
-} // namespace omalanscan
+} // namespace sweep

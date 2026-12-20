@@ -13,7 +13,7 @@
 
 #include <algorithm>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -612,4 +612,4 @@ HostLoopbackReport detectHostLoopbacks(quint32 targetIpv4,
     return report;
 }
 
-} // namespace omalanscan
+} // namespace sweep

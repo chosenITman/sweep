@@ -4,7 +4,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace omalanscan {
+namespace sweep {
 
 // Single resolved neighbor entry parsed from Linux's /proc/net/arp table.
 struct ArpEntry {
@@ -26,4 +26,4 @@ QHash<quint32, ArpEntry> parseArpTableText(const QString &content);
 // Reads and parses the system ARP cache (overridable path for offline testing).
 QHash<quint32, ArpEntry> readSystemArpTable(const QString &path = QStringLiteral("/proc/net/arp"));
 
-} // namespace omalanscan
+} // namespace sweep

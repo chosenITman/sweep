@@ -3,7 +3,7 @@
 #include <QString>
 #include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 // Returns CUPS/system printer names currently available on this host.
 QStringList availablePrinters();
@@ -21,4 +21,4 @@ bool printAuditToPrinter(const QString &html,
                          const QString &printerName,
                          QString *errorOut = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep

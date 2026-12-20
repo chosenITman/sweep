@@ -15,7 +15,7 @@
 
 #include <algorithm>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -497,4 +497,4 @@ LanContextInfo collectLanContext(const QString &arpTablePath,
     return ctx;
 }
 
-} // namespace omalanscan
+} // namespace sweep

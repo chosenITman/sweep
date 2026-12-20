@@ -4,7 +4,7 @@
 #include <QVector>
 #include <QtGlobal>
 
-namespace omalanscan {
+namespace sweep {
 
 // Default upper bound for a single scan range (/20 = 4096 addresses).
 // Prevents accidentally scanning huge subnets like /8 or /16 in one shot.
@@ -42,4 +42,4 @@ RangeParseResult parseTargetRange(const QString &spec, int maxHosts = kDefaultMa
 // Enumerates active, non-loopback IPv4 subnets from QNetworkInterface.
 QVector<LocalSubnet> detectLocalSubnets();
 
-} // namespace omalanscan
+} // namespace sweep

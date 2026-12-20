@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -215,4 +215,4 @@ QVector<LocalSubnet> detectLocalSubnets() {
     return subnets.isEmpty() ? linkLocal : subnets;
 }
 
-} // namespace omalanscan
+} // namespace sweep

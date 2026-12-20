@@ -1,4 +1,4 @@
-# AGENTS.md — Omalanscan
+# AGENTS.md — Sweep
 
 This repository is an Omarchy desktop application built from the `omarchy-make-app` starter scaffold.
 
@@ -22,9 +22,9 @@ This repository is an Omarchy desktop application built from the `omarchy-make-a
 1. Check QML with `/usr/lib/qt6/bin/qmllint --unqualified disable src/*.qml`.
 2. Build and run offscreen tests after each change: `bin/test -V`.
 3. Visually inspect the rendered app offscreen in dark, light, narrow tiled, Danish, and Arabic (using `--demo` synthetic fixtures):
-   - `omarchy agent look app --keys "Return" -- ./build/omalanscan --demo`
-   - `omarchy agent look app --size 640x680 --keys "Return" -- ./build/omalanscan --demo`
-   - `omarchy agent look app --theme catppuccin-latte -- ./build/omalanscan --demo`
-   - `omarchy agent look app --language da -- ./build/omalanscan --demo`
-   - `omarchy agent look app --language ar -- ./build/omalanscan --demo`
+   - `omarchy agent look app --keys "Return" -- ./build/sweep --demo`
+   - `omarchy agent look app --size 640x680 --keys "Return" -- ./build/sweep --demo`
+   - `omarchy agent look app --theme catppuccin-latte -- ./build/sweep --demo`
+   - `omarchy agent look app --language da -- ./build/sweep --demo`
+   - `omarchy agent look app --language ar -- ./build/sweep --demo`
 4. Install locally for launcher testing: `cmake --install build --prefix ~/.local`.

@@ -7,7 +7,7 @@
 
 #include <optional>
 
-namespace omalanscan {
+namespace sweep {
 
 // Saved scan preset combining a friendly name, optional target range, and custom TCP port list.
 struct ScanProfile {
@@ -33,7 +33,7 @@ QString defaultPortsSpec();
 PortListParseResult parsePortList(const QString &spec);
 
 // Persistent store for saved scan profiles stored atomically via QSaveFile.
-// Defaults to ~/.local/share/omalanscan/profiles.json; path is injectable for tests.
+// Defaults to ~/.local/share/sweep/profiles.json; path is injectable for tests.
 class ProfileStore {
 public:
     explicit ProfileStore(QString storagePath = {});
@@ -57,4 +57,4 @@ private:
     QVector<ScanProfile> m_entries;
 };
 
-} // namespace omalanscan
+} // namespace sweep

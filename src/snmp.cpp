@@ -16,7 +16,7 @@
 #include <cerrno>
 #include <cstring>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -905,4 +905,4 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
     return results;
 }
 
-} // namespace omalanscan
+} // namespace sweep

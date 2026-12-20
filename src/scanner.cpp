@@ -27,7 +27,7 @@
 #include <mutex>
 #include <vector>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -257,7 +257,7 @@ QString grabHttpBanner(quint32 ipv4HostOrder, quint16 port, int timeoutMs) {
     }
 
     const QByteArray req = "GET / HTTP/1.0\r\nHost: " + ipv4ToString(ipv4HostOrder).toLatin1()
-        + "\r\nUser-Agent: Omalanscan/0.2\r\nConnection: close\r\n\r\n";
+        + "\r\nUser-Agent: Sweep/0.2\r\nConnection: close\r\n\r\n";
     if (::send(fd, req.constData(), static_cast<size_t>(req.size()), MSG_NOSIGNAL) <= 0) {
         ::close(fd);
         return {};
@@ -442,17 +442,17 @@ QString extractHttpSummary(const QByteArray &rawHttp) {
 
 Scanner::Scanner(QObject *parent)
     : QObject(parent) {
-    qRegisterMetaType<omalanscan::ServiceInfo>("omalanscan::ServiceInfo");
-    qRegisterMetaType<omalanscan::HostRecord>("omalanscan::HostRecord");
-    qRegisterMetaType<omalanscan::MacVendorEntry>("omalanscan::MacVendorEntry");
-    qRegisterMetaType<omalanscan::DuplicateIpConflict>("omalanscan::DuplicateIpConflict");
-    qRegisterMetaType<omalanscan::LoopbackAddress>("omalanscan::LoopbackAddress");
-    qRegisterMetaType<omalanscan::LoopbackInterface>("omalanscan::LoopbackInterface");
-    qRegisterMetaType<omalanscan::HostLoopbackReport>("omalanscan::HostLoopbackReport");
-    qRegisterMetaType<omalanscan::SnmpSystemInfo>("omalanscan::SnmpSystemInfo");
-    qRegisterMetaType<omalanscan::NetworkInterfaceSummary>("omalanscan::NetworkInterfaceSummary");
-    qRegisterMetaType<omalanscan::LldpNeighbor>("omalanscan::LldpNeighbor");
-    qRegisterMetaType<omalanscan::HostInventoryResult>("omalanscan::HostInventoryResult");
+    qRegisterMetaType<sweep::ServiceInfo>("sweep::ServiceInfo");
+    qRegisterMetaType<sweep::HostRecord>("sweep::HostRecord");
+    qRegisterMetaType<sweep::MacVendorEntry>("sweep::MacVendorEntry");
+    qRegisterMetaType<sweep::DuplicateIpConflict>("sweep::DuplicateIpConflict");
+    qRegisterMetaType<sweep::LoopbackAddress>("sweep::LoopbackAddress");
+    qRegisterMetaType<sweep::LoopbackInterface>("sweep::LoopbackInterface");
+    qRegisterMetaType<sweep::HostLoopbackReport>("sweep::HostLoopbackReport");
+    qRegisterMetaType<sweep::SnmpSystemInfo>("sweep::SnmpSystemInfo");
+    qRegisterMetaType<sweep::NetworkInterfaceSummary>("sweep::NetworkInterfaceSummary");
+    qRegisterMetaType<sweep::LldpNeighbor>("sweep::LldpNeighbor");
+    qRegisterMetaType<sweep::HostInventoryResult>("sweep::HostInventoryResult");
 }
 
 Scanner::~Scanner() {
@@ -1006,4 +1006,4 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     emit finished(cancelled);
 }
 
-} // namespace omalanscan
+} // namespace sweep

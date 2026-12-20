@@ -4,7 +4,7 @@
 #include <QFile>
 #include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -183,4 +183,4 @@ QString OuiDatabase::lookup(const QString &macOrPrefix) const {
     return m_vendors.value(key);
 }
 
-} // namespace omalanscan
+} // namespace sweep

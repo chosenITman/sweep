@@ -8,7 +8,7 @@
 #include <QSet>
 #include <QStandardPaths>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -200,4 +200,4 @@ bool ProfileStore::removeProfile(const QString &name, QString *errorOut) {
     return save(errorOut);
 }
 
-} // namespace omalanscan
+} // namespace sweep

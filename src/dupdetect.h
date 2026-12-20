@@ -13,7 +13,7 @@
 
 #include <atomic>
 
-namespace omalanscan {
+namespace sweep {
 
 // A single MAC address + resolved OUI vendor observed claiming an IPv4 address.
 struct MacVendorEntry {
@@ -100,7 +100,7 @@ bool sendSubnetBroadcastPing(quint32 broadcastIpv4HostOrder,
                              int timeoutMs,
                              const std::atomic<bool> *cancel = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::MacVendorEntry)
-Q_DECLARE_METATYPE(omalanscan::DuplicateIpConflict)
+Q_DECLARE_METATYPE(sweep::MacVendorEntry)
+Q_DECLARE_METATYPE(sweep::DuplicateIpConflict)

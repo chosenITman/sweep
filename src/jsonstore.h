@@ -6,9 +6,11 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QString>
+#include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 // Loads a JSON array from path. Treats a missing file as an empty array (returns true).
 inline bool loadJsonArrayFile(const QString &path, QJsonArray *outArray) {
@@ -56,4 +58,55 @@ inline bool saveJsonArrayFile(const QString &path, const QJsonArray &array, QStr
     return true;
 }
 
-} // namespace omalanscan
+// Copies legacy Omalanscan JSON stores into Sweep's data directory when not yet present.
+// Never overwrites existing Sweep files and leaves legacy files intact as a fallback.
+inline int migrateLegacyDataDir(const QString &targetDir, const QString &legacyDir) {
+    if (targetDir.isEmpty() || legacyDir.isEmpty() || targetDir == legacyDir) {
+        return 0;
+    }
+    const QDir legacy(legacyDir);
+    if (!legacy.exists()) {
+        return 0;
+    }
+
+    static const QStringList kDataFiles = {
+        QStringLiteral("favorites.json"),
+        QStringLiteral("known-hosts.json"),
+        QStringLiteral("profiles.json"),
+    };
+
+    int migrated = 0;
+    for (const QString &name : kDataFiles) {
+        const QString srcPath = legacy.filePath(name);
+        const QString dstPath = QDir(targetDir).filePath(name);
+        if (!QFileInfo::exists(srcPath) || QFileInfo::exists(dstPath)) {
+            continue;
+        }
+        QFile src(srcPath);
+        if (!src.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QByteArray payload = src.readAll();
+        if (!QDir().mkpath(targetDir)) {
+            break;
+        }
+        QSaveFile dst(dstPath);
+        dst.setDirectWriteFallback(false);
+        if (dst.open(QIODevice::WriteOnly) && dst.write(payload) == payload.size() && dst.commit()) {
+            ++migrated;
+        }
+    }
+    return migrated;
+}
+
+inline int migrateLegacyAppDataIfNeeded() {
+    const QString targetDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString genericData = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (targetDir.isEmpty() || genericData.isEmpty()) {
+        return 0;
+    }
+    const QString legacyDir = QDir(genericData).filePath(QStringLiteral("omalanscan"));
+    return migrateLegacyDataDir(targetDir, legacyDir);
+}
+
+} // namespace sweep

@@ -8,7 +8,7 @@
 
 #include <cstring>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -188,4 +188,4 @@ std::optional<NetBiosInfo> queryNetBiosName(quint32 ipv4HostOrder, int timeoutMs
     return info;
 }
 
-} // namespace omalanscan
+} // namespace sweep

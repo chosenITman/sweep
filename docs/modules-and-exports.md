@@ -1,12 +1,12 @@
 # Scan Modules, Network Audit, SNMP Inventory & Export Reference
 
-This guide documents Omalanscan's diagnostic modules, native SNMPv2c/v3 engine, Wave 1 & Wave 2 network audit modules, SIP ALG detector, 4-level CSV/JSON export formats, and printable PDF/CUPS output in detail.
+This guide documents Sweep's diagnostic modules, native SNMPv2c/v3 engine, Wave 1 & Wave 2 network audit modules, SIP ALG detector, 4-level CSV/JSON export formats, and printable PDF/CUPS output in detail.
 
 ---
 
 ## 1. Duplicate IP Detection (`src/dupdetect.{h,cpp}`)
 
-Duplicate IPv4 addresses cause intermittent packet drops, flaky routing, and subtle ARP cache poisoning. Omalanscan combines up to four complementary detection sources in `DuplicateIpDetector`:
+Duplicate IPv4 addresses cause intermittent packet drops, flaky routing, and subtle ARP cache poisoning. Sweep combines up to four complementary detection sources in `DuplicateIpDetector`:
 
 | Method | Source Tag | Privileges Required | How It Works |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Duplicate IPv4 addresses cause intermittent packet drops, flaky routing, and sub
 Passive ARP, MAC flapping, and SNMP ARP walks work completely unprivileged. To also enable raw `AF_PACKET` active ARP probing on an installed binary:
 
 ```bash
-sudo setcap cap_net_raw+ep ~/.local/bin/omalanscan
+sudo setcap cap_net_raw+ep ~/.local/bin/sweep
 ```
 
 ### How Conflicts Appear
@@ -33,7 +33,7 @@ sudo setcap cap_net_raw+ep ~/.local/bin/omalanscan
 
 ## 2. Loopback Interface Discovery (`src/loopback.{h,cpp}`)
 
-Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, BGP/OSPF `/32` management loopbacks). Omalanscan queries hosts directly using a priority chain:
+Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, BGP/OSPF `/32` management loopbacks). Sweep queries hosts directly using a priority chain:
 
 1. **Native SNMP (`source: "snmp"`):** When SNMP credentials are configured, walks `IF-MIB` and `IP-ADDR-MIB`, filtering interfaces where `ifType == 24` (`softwareLoopback`), and joins bound IPv4 addresses and netmasks by `ifIndex`.
 2. **Local host inspection (`source: "local"`):** When a scanned target IP matches one of the scanning workstation's own addresses, inspects local loopback interfaces natively via `QNetworkInterface` (capturing both IPv4 and IPv6 addresses).
@@ -59,7 +59,7 @@ Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks
 
 ## 3. Native SNMPv2c / SNMPv3 Client (`src/snmp.{h,cpp}`)
 
-Omalanscan implements ASN.1 BER encoding/decoding, `GetRequest` (`0xA0`), `GetNextRequest` (`0xA1`), and bounded table walks natively in C++17 over UDP with zero external SNMP libraries (`libsnmp` / `snmpwalk` are not needed).
+Sweep implements ASN.1 BER encoding/decoding, `GetRequest` (`0xA0`), `GetNextRequest` (`0xA1`), and bounded table walks natively in C++17 over UDP with zero external SNMP libraries (`libsnmp` / `snmpwalk` are not needed).
 
 ### Supported Modes
 - **SNMPv2c:** Community string authentication (default UDP port `161`, 800 ms socket timeout, 512-row walk guard, monotonic OID loop guard).
@@ -74,7 +74,7 @@ Omalanscan implements ASN.1 BER encoding/decoding, `GetRequest` (`0xA0`), `GetNe
 
 ## 4. Hardware, Interface & LLDP Inventory (`src/inventory.{h,cpp}`)
 
-When SNMP credentials are configured and **Inventory** is enabled (default: on), Omalanscan collects comprehensive device and topology metadata:
+When SNMP credentials are configured and **Inventory** is enabled (default: on), Sweep collects comprehensive device and topology metadata:
 
 ### Remote Host SNMP OIDs
 
@@ -110,10 +110,10 @@ Included automatically in Level 4 Full LAN Audit JSON reports:
 
 Router **SIP Application Layer Gateways (SIP ALG)** frequently break VoIP registration and cause one-way audio by silently rewriting SIP signaling headers in transit.
 
-1. Omalanscan crafts a synthetic UDP 5060 SIP `OPTIONS` request containing a private RFC 1918 IP inside the `Via`, `Contact`, and SDP `c=IN IP4` lines.
+1. Sweep crafts a synthetic UDP 5060 SIP `OPTIONS` request containing a private RFC 1918 IP inside the `Via`, `Contact`, and SDP `c=IN IP4` lines.
 2. It sends the packet to a remote UDP echo reflector (see [server/sip-reflector/README.md](../server/sip-reflector/README.md)).
 3. The reflector immediately bounces the exact raw UDP datagram back unchanged.
-4. Omalanscan compares the returned payload byte-for-byte against the sent payload:
+4. Sweep compares the returned payload byte-for-byte against the sent payload:
    - **`SIP ALG: OFF`** — Returned payload matches verbatim (clean UDP 5060 passthrough).
    - **`SIP ALG: ON`** — An inline NAT/firewall modified SIP/SDP headers in transit.
    - **`SIP ALG: TIMEOUT`** — No reply received within the timeout window (UDP 5060 blocked or reflector unreachable).
@@ -137,7 +137,7 @@ All CSV fields follow RFC 4180 quoting/escaping and are written atomically via `
 
 ### Unified JSON Report (Schema Version 2)
 
-At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Omalanscan writes a complete Schema v2 JSON document:
+At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Sweep writes a complete Schema v2 JSON document:
 
 ```json
 {
@@ -348,6 +348,6 @@ When `--json` is combined with lower `--level` values (`summary`, `standard`, `d
 
 ### Printable PDF & CUPS Printer Output
 - **HTML Audit Renderer (`buildAuditReportHtml`):** Generates a light, high-contrast landscape executive report containing KPI summary boxes, LAN Context & Infrastructure Health, prioritized Audit Findings, Host Inventory & Security Posture, Wave 2 VLAN/Route/CDP tables, and the report SHA-256 footer.
-- **PDF Export (`exportAuditPdfToFile`):** Uses `QPdfWriter` + `QTextDocument::print()` into an in-memory buffer committed atomically via `QSaveFile`. Works both in the GUI (`Export ▾` → `5. Audit Report (.pdf)` / `Ctrl+Shift+P`) and headlessly over SSH/cron (`omalanscan scan --audit --pdf audit.pdf`).
+- **PDF Export (`exportAuditPdfToFile`):** Uses `QPdfWriter` + `QTextDocument::print()` into an in-memory buffer committed atomically via `QSaveFile`. Works both in the GUI (`Export ▾` → `5. Audit Report (.pdf)` / `Ctrl+Shift+P`) and headlessly over SSH/cron (`sweep scan --audit --pdf audit.pdf`).
 - **Direct Printing (`printAuditToPrinter`):** Discovers local CUPS printers via `QPrinterInfo::availablePrinterNames()` and prints via `QPrinter` (`HighResolution`) from the GUI Print dialog (`Ctrl+P`) or CLI (`--print` / `--printer <name>`).
 

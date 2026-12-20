@@ -14,7 +14,7 @@
 #include <cerrno>
 #include <chrono>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -440,4 +440,4 @@ QHash<quint32, MdnsHostInfo> discoverMdnsHosts(int timeoutMs, const std::atomic<
     return state.finalize();
 }
 
-} // namespace omalanscan
+} // namespace sweep

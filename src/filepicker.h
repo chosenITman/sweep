@@ -5,7 +5,7 @@
 
 #include <functional>
 
-namespace omalanscan {
+namespace sweep {
 
 // Abstract native file save dialog interface so Backend uses xdg-desktop-portal
 // at runtime while unit tests can inject a deterministic fake picker.
@@ -25,4 +25,4 @@ public:
                           std::function<void(const QString &path, const QString &error)> callback) = 0;
 };
 
-} // namespace omalanscan
+} // namespace sweep

@@ -23,14 +23,14 @@
 
 #include <thread>
 
-Backend::Backend(omalanscan::FilePicker *filePicker,
+Backend::Backend(sweep::FilePicker *filePicker,
                  const QString &favoritesPath,
                  const QString &historyPath,
                  const QString &profilesPath,
                  QObject *parent)
     : QObject(parent)
-    , m_customPorts(omalanscan::defaultPortsSpec())
-    , m_filePicker(filePicker ? filePicker : new omalanscan::PortalFilePicker(this))
+    , m_customPorts(sweep::defaultPortsSpec())
+    , m_filePicker(filePicker ? filePicker : new sweep::PortalFilePicker(this))
     , m_favorites(favoritesPath)
     , m_history(historyPath)
     , m_profiles(profilesPath)
@@ -39,28 +39,28 @@ Backend::Backend(omalanscan::FilePicker *filePicker,
     , m_scanner(this) {
     m_filterModel.setSourceModel(&m_hostModel);
 
-    connect(&m_hostModel, &omalanscan::HostModel::countChanged, this, &Backend::aliveCountChanged);
+    connect(&m_hostModel, &sweep::HostModel::countChanged, this, &Backend::aliveCountChanged);
     connect(&m_hostModel, &QAbstractItemModel::dataChanged, this, &Backend::aliveCountChanged);
-    connect(&m_filterModel, &omalanscan::HostFilterModel::filterTextChanged, this, &Backend::filterTextChanged);
-    connect(&m_filterModel, &omalanscan::HostFilterModel::favoritesOnlyChanged, this, &Backend::favoritesOnlyChanged);
+    connect(&m_filterModel, &sweep::HostFilterModel::filterTextChanged, this, &Backend::filterTextChanged);
+    connect(&m_filterModel, &sweep::HostFilterModel::favoritesOnlyChanged, this, &Backend::favoritesOnlyChanged);
 
-    connect(&m_scanner, &omalanscan::Scanner::hostFound, this,
-            [this](const omalanscan::HostRecord &record) { ingestDiscoveredHost(record); },
+    connect(&m_scanner, &sweep::Scanner::hostFound, this,
+            [this](const sweep::HostRecord &record) { ingestDiscoveredHost(record); },
             Qt::QueuedConnection);
-    connect(&m_scanner, &omalanscan::Scanner::hostUpdated, this,
-            [this](const omalanscan::HostRecord &record) { ingestDiscoveredHost(record); },
+    connect(&m_scanner, &sweep::Scanner::hostUpdated, this,
+            [this](const sweep::HostRecord &record) { ingestDiscoveredHost(record); },
             Qt::QueuedConnection);
-    connect(&m_scanner, &omalanscan::Scanner::progressChanged, this,
+    connect(&m_scanner, &sweep::Scanner::progressChanged, this,
             [this](int scanned, int total) {
                 m_scannedCount = scanned;
                 m_totalCount = total;
                 emit progressChanged();
             },
             Qt::QueuedConnection);
-    connect(&m_scanner, &omalanscan::Scanner::finished, this,
+    connect(&m_scanner, &sweep::Scanner::finished, this,
             [this](bool cancelled) {
                 if (!cancelled) {
-                    m_lastDrift = omalanscan::computeAuditDrift(m_history.entries(), m_hostModel.records());
+                    m_lastDrift = sweep::computeAuditDrift(m_history.entries(), m_hostModel.records());
                     m_history.recordScanResults(m_hostModel.records());
                 }
                 m_scanning = false;
@@ -130,7 +130,7 @@ int Backend::loopbackHostCount() const {
 
 int Backend::auditFindingCount() const {
     const auto wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
-    return omalanscan::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState).size();
+    return sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState).size();
 }
 
 void Backend::setDetectDuplicateIps(bool enabled) {
@@ -207,10 +207,10 @@ void Backend::setSshUsername(const QString &user) {
 }
 
 QString Backend::snmpVersion() const {
-    if (m_scanConfig.snmp.version == omalanscan::SnmpVersion::V2c) {
+    if (m_scanConfig.snmp.version == sweep::SnmpVersion::V2c) {
         return QStringLiteral("2c");
     }
-    if (m_scanConfig.snmp.version == omalanscan::SnmpVersion::V3) {
+    if (m_scanConfig.snmp.version == sweep::SnmpVersion::V3) {
         return QStringLiteral("3");
     }
     return QStringLiteral("none");
@@ -218,11 +218,11 @@ QString Backend::snmpVersion() const {
 
 void Backend::setSnmpVersion(const QString &version) {
     const QString v = version.trimmed().toLower();
-    omalanscan::SnmpVersion target = omalanscan::SnmpVersion::None;
+    sweep::SnmpVersion target = sweep::SnmpVersion::None;
     if (v == QLatin1String("2c") || v == QLatin1String("2")) {
-        target = omalanscan::SnmpVersion::V2c;
+        target = sweep::SnmpVersion::V2c;
     } else if (v == QLatin1String("3")) {
-        target = omalanscan::SnmpVersion::V3;
+        target = sweep::SnmpVersion::V3;
     }
     if (m_scanConfig.snmp.version == target) {
         return;
@@ -297,10 +297,10 @@ QStringList Backend::profileNames() const {
 }
 
 bool Backend::saveProfile(const QString &name, const QString &range, const QString &ports) {
-    omalanscan::ScanProfile profile;
+    sweep::ScanProfile profile;
     profile.name = name.trimmed();
     profile.targetRange = range.trimmed();
-    profile.portsSpec = ports.trimmed().isEmpty() ? omalanscan::defaultPortsSpec() : ports.trimmed();
+    profile.portsSpec = ports.trimmed().isEmpty() ? sweep::defaultPortsSpec() : ports.trimmed();
 
     QString error;
     if (!m_profiles.saveProfile(profile, &error)) {
@@ -330,7 +330,7 @@ bool Backend::selectProfile(const QString &name) {
     if (!found->targetRange.isEmpty()) {
         setTargetRange(found->targetRange);
     }
-    setCustomPorts(found->portsSpec.isEmpty() ? omalanscan::defaultPortsSpec() : found->portsSpec);
+    setCustomPorts(found->portsSpec.isEmpty() ? sweep::defaultPortsSpec() : found->portsSpec);
     if (m_activeProfile != found->name) {
         m_activeProfile = found->name;
         emit activeProfileChanged();
@@ -359,7 +359,7 @@ bool Backend::deleteProfile(const QString &name) {
 }
 
 void Backend::resetDefaultPorts() {
-    setCustomPorts(omalanscan::defaultPortsSpec());
+    setCustomPorts(sweep::defaultPortsSpec());
 }
 
 void Backend::setFilterText(const QString &text) {
@@ -385,7 +385,7 @@ void Backend::setNotice(const QString &kind, const QString &arg) {
 
 void Backend::seedOfflineFavorites() {
     for (const auto &fav : m_favorites.entries()) {
-        omalanscan::HostRecord rec;
+        sweep::HostRecord rec;
         rec.ipValue = fav.ipValue;
         rec.ip = fav.ip;
         rec.hostname = fav.hostname;
@@ -399,7 +399,7 @@ void Backend::seedOfflineFavorites() {
     }
 }
 
-void Backend::ingestDiscoveredHost(omalanscan::HostRecord record) {
+void Backend::ingestDiscoveredHost(sweep::HostRecord record) {
     record.online = true;
     record.newlyDiscovered = m_history.isNewHost(record.ip, record.mac);
     if (m_favorites.isFavorite(record.ip)) {
@@ -410,7 +410,7 @@ void Backend::ingestDiscoveredHost(omalanscan::HostRecord record) {
 }
 
 void Backend::refreshLocalSubnets() {
-    const auto subnets = omalanscan::detectLocalSubnets();
+    const auto subnets = sweep::detectLocalSubnets();
     QStringList cidrs;
     cidrs.reserve(subnets.size());
     for (const auto &subnet : subnets) {
@@ -432,13 +432,13 @@ void Backend::startScan() {
         return;
     }
 
-    const auto parsed = omalanscan::parseTargetRange(m_targetRange);
+    const auto parsed = sweep::parseTargetRange(m_targetRange);
     if (!parsed.ok) {
         setLastError(parsed.error);
         return;
     }
 
-    const auto parsedPorts = omalanscan::parsePortList(m_customPorts);
+    const auto parsedPorts = sweep::parsePortList(m_customPorts);
     if (!parsedPorts.ok) {
         setLastError(parsedPorts.error);
         return;
@@ -455,7 +455,7 @@ void Backend::startScan() {
     emit progressChanged();
     emit scanningChanged();
 
-    omalanscan::ScanConfig effectiveConfig = m_scanConfig;
+    sweep::ScanConfig effectiveConfig = m_scanConfig;
     effectiveConfig.customServicePorts = parsedPorts.ports;
     m_scanner.start(parsed.hosts, effectiveConfig);
 }
@@ -502,7 +502,7 @@ bool Backend::toggleFavorite(const QString &ip) {
 
 bool Backend::sendWakeOnLan(const QString &mac) {
     QString error;
-    if (!omalanscan::sendWakeOnLan(mac, QStringLiteral("255.255.255.255"), 9, &error)) {
+    if (!sweep::sendWakeOnLan(mac, QStringLiteral("255.255.255.255"), 9, &error)) {
         setLastError(error);
         return false;
     }
@@ -588,7 +588,7 @@ void Backend::exportCsv(const QString &level) {
     }
     const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
-    const QString suggested = QStringLiteral("omalanscan-%1-%2.csv").arg(cleanLevel, stamp);
+    const QString suggested = QStringLiteral("sweep-%1-%2.csv").arg(cleanLevel, stamp);
     m_filePicker->saveFile(
         QStringLiteral("Export CSV"),
         suggested,
@@ -606,7 +606,7 @@ void Backend::exportCsv(const QString &level) {
 }
 
 QString Backend::escapeCsvField(const QString &value) {
-    return omalanscan::escapeCsvField(value);
+    return sweep::escapeCsvField(value);
 }
 
 bool Backend::exportCsvToFile(const QString &filePath, const QString &level) {
@@ -622,8 +622,8 @@ bool Backend::exportCsvToFile(const QString &filePath, const QString &level) {
         return false;
     }
 
-    const omalanscan::ExportLevel parsedLevel = omalanscan::parseExportLevel(level);
-    const QByteArray out = omalanscan::buildComprehensiveCsv(m_hostModel.records(), parsedLevel);
+    const sweep::ExportLevel parsedLevel = sweep::parseExportLevel(level);
+    const QByteArray out = sweep::buildComprehensiveCsv(m_hostModel.records(), parsedLevel);
     if (file.write(out) != out.size() || !file.commit()) {
         setLastError(file.errorString());
         return false;
@@ -640,7 +640,7 @@ void Backend::exportJson(const QString &level) {
     }
     const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
-    const QString suggested = QStringLiteral("omalanscan-%1-%2.json").arg(cleanLevel, stamp);
+    const QString suggested = QStringLiteral("sweep-%1-%2.json").arg(cleanLevel, stamp);
     m_filePicker->saveFile(
         QStringLiteral("Export JSON"),
         suggested,
@@ -657,8 +657,8 @@ void Backend::exportJson(const QString &level) {
         });
 }
 
-omalanscan::ReportContext Backend::buildReportContext() const {
-    omalanscan::ReportContext ctx;
+sweep::ReportContext Backend::buildReportContext() const {
+    sweep::ReportContext ctx;
     const QString ver = QCoreApplication::applicationVersion();
     ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.0.0") : ver;
     ctx.range = m_targetRange;
@@ -666,7 +666,7 @@ omalanscan::ReportContext Backend::buildReportContext() const {
     ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
     ctx.sipReflectorHost = m_sipReflectorHost;
     ctx.sipAlgStatus = m_sipAlgState;
-    ctx.lanContext = omalanscan::collectLanContext(m_scanConfig.arpTablePath);
+    ctx.lanContext = sweep::collectLanContext(m_scanConfig.arpTablePath);
     ctx.drift = m_lastDrift;
     ctx.ipv6Neighbors = m_demoMode ? m_demoIpv6 : m_scanner.lastIpv6Neighbors();
     ctx.wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
@@ -697,9 +697,9 @@ bool Backend::exportJsonToFile(const QString &filePath, const QString &level) {
         return false;
     }
 
-    const omalanscan::ReportContext ctx = buildReportContext();
-    const omalanscan::ExportLevel parsedLevel = omalanscan::parseExportLevel(level);
-    const QJsonObject root = omalanscan::buildUnifiedReportJson(ctx, m_hostModel.records(), parsedLevel);
+    const sweep::ReportContext ctx = buildReportContext();
+    const sweep::ExportLevel parsedLevel = sweep::parseExportLevel(level);
+    const QJsonObject root = sweep::buildUnifiedReportJson(ctx, m_hostModel.records(), parsedLevel);
     const QByteArray out = QJsonDocument(root).toJson(QJsonDocument::Indented);
     if (file.write(out) != out.size() || !file.commit()) {
         setLastError(file.errorString());
@@ -716,7 +716,7 @@ void Backend::exportPdf() {
         return;
     }
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
-    const QString suggested = QStringLiteral("omalanscan-audit-%1.pdf").arg(stamp);
+    const QString suggested = QStringLiteral("sweep-audit-%1.pdf").arg(stamp);
     m_filePicker->saveFile(
         QStringLiteral("Export Audit PDF"),
         suggested,
@@ -734,10 +734,10 @@ void Backend::exportPdf() {
 }
 
 bool Backend::exportPdfToFile(const QString &filePath) {
-    const omalanscan::ReportContext ctx = buildReportContext();
-    const QString html = omalanscan::buildAuditReportHtml(ctx, m_hostModel.records());
+    const sweep::ReportContext ctx = buildReportContext();
+    const QString html = sweep::buildAuditReportHtml(ctx, m_hostModel.records());
     QString err;
-    if (!omalanscan::exportAuditPdfToFile(html, filePath, &err)) {
+    if (!sweep::exportAuditPdfToFile(html, filePath, &err)) {
         setLastError(err);
         return false;
     }
@@ -747,8 +747,8 @@ bool Backend::exportPdfToFile(const QString &filePath) {
 }
 
 void Backend::refreshPrinters() {
-    m_availablePrinters = omalanscan::availablePrinters();
-    m_defaultPrinter = omalanscan::defaultPrinterName();
+    m_availablePrinters = sweep::availablePrinters();
+    m_defaultPrinter = sweep::defaultPrinterName();
     emit printersChanged();
 }
 
@@ -757,10 +757,10 @@ bool Backend::printAuditReport(const QString &printerName) {
         setLastError(QStringLiteral("No scan results to print"));
         return false;
     }
-    const omalanscan::ReportContext ctx = buildReportContext();
-    const QString html = omalanscan::buildAuditReportHtml(ctx, m_hostModel.records());
+    const sweep::ReportContext ctx = buildReportContext();
+    const QString html = sweep::buildAuditReportHtml(ctx, m_hostModel.records());
     QString err;
-    if (!omalanscan::printAuditToPrinter(html, printerName, &err)) {
+    if (!sweep::printAuditToPrinter(html, printerName, &err)) {
         setLastError(err);
         return false;
     }
@@ -793,11 +793,11 @@ void Backend::checkSipAlg(const QString &reflectorHost) {
 
     QPointer<Backend> guard(this);
     std::thread([guard, target]() {
-        const auto result = omalanscan::checkSipAlg(target, 5060, 2000);
+        const auto result = sweep::checkSipAlg(target, 5060, 2000);
         QString state = QStringLiteral("timeout");
-        if (result == omalanscan::SipAlgStatus::Off) {
+        if (result == sweep::SipAlgStatus::Off) {
             state = QStringLiteral("off");
-        } else if (result == omalanscan::SipAlgStatus::On) {
+        } else if (result == sweep::SipAlgStatus::On) {
             state = QStringLiteral("on");
         }
         if (guard) {
@@ -815,7 +815,7 @@ void Backend::checkSipAlg(const QString &reflectorHost) {
     }).detach();
 }
 
-void Backend::loadFixtureHosts(const QVector<omalanscan::HostRecord> &records) {
+void Backend::loadFixtureHosts(const QVector<sweep::HostRecord> &records) {
     m_hostModel.clear();
     for (const auto &rec : records) {
         m_hostModel.upsertHost(rec);
@@ -823,7 +823,7 @@ void Backend::loadFixtureHosts(const QVector<omalanscan::HostRecord> &records) {
 }
 
 void Backend::loadDemoFixtures() {
-    using namespace omalanscan;
+    using namespace sweep;
     m_demoMode = true;
     setTargetRange(QStringLiteral("192.0.2.0/24"));
 

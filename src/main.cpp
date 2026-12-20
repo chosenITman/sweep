@@ -1,4 +1,4 @@
-// omalanscan — fast, native Linux LAN scanner for Omarchy.
+// sweep — fast, native Linux LAN scanner for Omarchy.
 
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -14,6 +14,7 @@
 
 #include "backend.h"
 #include "cli.h"
+#include "jsonstore.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -23,7 +24,7 @@ int main(int argc, char *argv[]) {
     // Headless CLI commands run on QCoreApplication without needing a display server.
     // When --pdf or --print is requested on CLI, use an offscreen QGuiApplication so
     // QPdfWriter/QTextDocument font & print engines work without a display server.
-    if (omalanscan::isCliInvocation(argc, argv)) {
+    if (sweep::isCliInvocation(argc, argv)) {
         bool needsGuiEngine = false;
         for (int i = 1; i < argc; ++i) {
             const QString a = QString::fromLocal8Bit(argv[i]);
@@ -35,25 +36,27 @@ int main(int argc, char *argv[]) {
         if (needsGuiEngine) {
             qputenv("QT_QPA_PLATFORM", "offscreen");
             QGuiApplication cliApp(argc, argv);
-            cliApp.setApplicationName("omalanscan");
+            cliApp.setApplicationName("sweep");
             cliApp.setApplicationVersion(version);
-            return omalanscan::runCli(cliApp.arguments(), version);
+            sweep::migrateLegacyAppDataIfNeeded();
+            return sweep::runCli(cliApp.arguments(), version);
         }
         QCoreApplication cliApp(argc, argv);
-        cliApp.setApplicationName("omalanscan");
+        cliApp.setApplicationName("sweep");
         cliApp.setApplicationVersion(version);
-        return omalanscan::runCli(cliApp.arguments(), version);
+        sweep::migrateLegacyAppDataIfNeeded();
+        return sweep::runCli(cliApp.arguments(), version);
     }
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName("omalanscan");
+    app.setApplicationName("sweep");
     app.setApplicationVersion(version);
 
-    // Matches the window to omalanscan.desktop, so the compositor (Wayland app_id)
+    // Matches the window to sweep.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("omalanscan");
-    app.setWindowIcon(QIcon::fromTheme("omalanscan", QIcon(":/omalanscan.svg")));
+    app.setDesktopFileName("sweep");
+    app.setWindowIcon(QIcon::fromTheme("sweep", QIcon(":/sweep.svg")));
 
     QQuickStyle::setStyle("Material");
 
@@ -63,6 +66,9 @@ int main(int argc, char *argv[]) {
     app.installTranslator(&translator);
 
     const bool demoMode = app.arguments().contains(QStringLiteral("--demo"));
+    if (!demoMode) {
+        sweep::migrateLegacyAppDataIfNeeded();
+    }
     QTemporaryDir demoDir;
     Theme theme;
     Backend backend(nullptr,

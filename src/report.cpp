@@ -6,7 +6,7 @@
 #include <QJsonDocument>
 #include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -654,7 +654,7 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         ".footer { margin-top: 12px; font-size: 7.5pt; color: #64748b; border-top: 1px solid #cbd5e1; padding-top: 4px; }"
         "</style></head><body>");
 
-    html += QStringLiteral("<h1>Omalanscan Network Audit Report</h1>");
+    html += QStringLiteral("<h1>Sweep Network Audit Report</h1>");
     html += QStringLiteral("<div class='meta'>Range: <b>%1</b> &nbsp;|&nbsp; Generated: <b>%2</b> &nbsp;|&nbsp; "
                            "Scanner: %3 (%4) &nbsp;|&nbsp; Audit Waves: %5</div>")
                 .arg(htmlEsc(context.range.isEmpty() ? QStringLiteral("N/A") : context.range),
@@ -803,10 +803,10 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         }
     }
 
-    html += QStringLiteral("<div class='footer'>Omalanscan %1 &nbsp;|&nbsp; Report SHA-256: <span class='mono'>%2</span></div></body></html>")
+    html += QStringLiteral("<div class='footer'>Sweep %1 &nbsp;|&nbsp; Report SHA-256: <span class='mono'>%2</span></div></body></html>")
                 .arg(htmlEsc(context.appVersion), htmlEsc(sha256));
 
     return html;
 }
 
-} // namespace omalanscan
+} // namespace sweep

@@ -5,7 +5,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace omalanscan {
+namespace sweep {
 
 // Native IEEE OUI (first 3 octets of a MAC address) manufacturer lookup table.
 // Stores 24-bit integer keys for low memory footprint and fast lookup; streams
@@ -40,4 +40,4 @@ private:
     QHash<quint32, QString> m_vendors; // 24-bit OUI integer -> organization name.
 };
 
-} // namespace omalanscan
+} // namespace sweep

@@ -9,7 +9,7 @@
 
 #include <atomic>
 
-namespace omalanscan {
+namespace sweep {
 
 // A single IP address + netmask/prefix bound to a loopback interface.
 struct LoopbackAddress {
@@ -83,8 +83,8 @@ HostLoopbackReport detectHostLoopbacks(quint32 targetIpv4,
                                        bool hasSshPort = false,
                                        const std::atomic<bool> *cancel = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::LoopbackAddress)
-Q_DECLARE_METATYPE(omalanscan::LoopbackInterface)
-Q_DECLARE_METATYPE(omalanscan::HostLoopbackReport)
+Q_DECLARE_METATYPE(sweep::LoopbackAddress)
+Q_DECLARE_METATYPE(sweep::LoopbackInterface)
+Q_DECLARE_METATYPE(sweep::HostLoopbackReport)

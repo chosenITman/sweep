@@ -62,7 +62,7 @@ class Backend : public QObject {
     Q_PROPERTY(QObject *hosts READ hosts CONSTANT)
 
 public:
-    explicit Backend(omalanscan::FilePicker *filePicker = nullptr,
+    explicit Backend(sweep::FilePicker *filePicker = nullptr,
                      const QString &favoritesPath = {},
                      const QString &historyPath = {},
                      const QString &profilesPath = {},
@@ -166,9 +166,9 @@ public:
     Q_INVOKABLE void checkSipAlg(const QString &reflectorHost = {});
 
     // Populates the model directly for offline tests and --demo visual captures.
-    void loadFixtureHosts(const QVector<omalanscan::HostRecord> &records);
+    void loadFixtureHosts(const QVector<sweep::HostRecord> &records);
     void loadDemoFixtures();
-    void setScanConfig(const omalanscan::ScanConfig &config) { m_scanConfig = config; }
+    void setScanConfig(const sweep::ScanConfig &config) { m_scanConfig = config; }
 
 signals:
     void scanningChanged();
@@ -190,9 +190,9 @@ signals:
     void printersChanged();
 
 private:
-    omalanscan::ReportContext buildReportContext() const;
+    sweep::ReportContext buildReportContext() const;
     void seedOfflineFavorites();
-    void ingestDiscoveredHost(omalanscan::HostRecord record);
+    void ingestDiscoveredHost(sweep::HostRecord record);
     void setLastError(const QString &error);
     void setNotice(const QString &kind, const QString &arg = {});
     static QString escapeCsvField(const QString &value);
@@ -211,17 +211,17 @@ private:
     QString m_sipAlgState;
     QStringList m_availablePrinters;
     QString m_defaultPrinter;
-    omalanscan::AuditDriftSummary m_lastDrift;
-    omalanscan::Wave2InfrastructureAudit m_demoWave2;
-    QVector<omalanscan::Ipv6Neighbor> m_demoIpv6;
+    sweep::AuditDriftSummary m_lastDrift;
+    sweep::Wave2InfrastructureAudit m_demoWave2;
+    QVector<sweep::Ipv6Neighbor> m_demoIpv6;
     bool m_demoMode = false;
 
-    omalanscan::FilePicker *m_filePicker = nullptr;
-    omalanscan::FavoritesStore m_favorites;
-    omalanscan::HistoryStore m_history;
-    omalanscan::ProfileStore m_profiles;
-    omalanscan::ScanConfig m_scanConfig;
-    omalanscan::HostModel m_hostModel;
-    omalanscan::HostFilterModel m_filterModel;
-    omalanscan::Scanner m_scanner;
+    sweep::FilePicker *m_filePicker = nullptr;
+    sweep::FavoritesStore m_favorites;
+    sweep::HistoryStore m_history;
+    sweep::ProfileStore m_profiles;
+    sweep::ScanConfig m_scanConfig;
+    sweep::HostModel m_hostModel;
+    sweep::HostFilterModel m_filterModel;
+    sweep::Scanner m_scanner;
 };

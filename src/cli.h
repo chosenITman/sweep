@@ -2,7 +2,7 @@
 
 #include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 // Returns true when command-line arguments request a headless CLI command
 // (so main() can run with QCoreApplication without needing a display server).
@@ -13,4 +13,4 @@ bool isCliInvocation(int argc, char *argv[]);
 // returns 0 on success or 1 on failure.
 int runCli(const QStringList &args, const QString &version);
 
-} // namespace omalanscan
+} // namespace sweep

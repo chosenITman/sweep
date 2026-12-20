@@ -1,4 +1,4 @@
-# Omalanscan Architecture & Design Specification (`v1.0.0`)
+# Sweep Architecture & Design Specification (`v1.0.0`)
 
 ## Goal
 
@@ -8,7 +8,7 @@ Build a fast, lightweight, keyboard-friendly Linux desktop LAN scanner, network 
 
 ## High-Level Shape
 
-Omalanscan follows the standard Omarchy single-binary layout with a flat `src/` directory compiled into a shared `omalanscan_core` static library (used by both the `omalanscan` executable and `omalanscan_tests`):
+Sweep follows the standard Omarchy single-binary layout with a flat `src/` directory compiled into a shared `sweep_core` static library (used by both the `sweep` executable and `sweep_tests`):
 
 - **`src/main.cpp`** — Inspects CLI arguments via `isCliInvocation()` before initializing Qt GUI. Dispatches headless commands on `QCoreApplication` (or an offscreen `QGuiApplication` with `QT_QPA_PLATFORM=offscreen` when `--pdf`, `--print`, or `--printer` is requested — zero X11/Wayland display server required), or launches `QGuiApplication` + Material style, exposing `backend`, `theme`, and `translator` to QML, with `--demo` synthetic RFC 5737 fixtures and `OMARCHY_LOOK_SCREENSHOT` offscreen rendering.
 - **`src/cli.{h,cpp}`** — Headless CLI commands (`scan`, `subnets`, `wol`, `--help`, `--version`) supporting `--json`, `--csv`, `--pdf`, `--print`, `--printer`, `--level`, `--audit`, `--[no-]audit-wave1`, `--[no-]audit-wave2`, `--ports`, `--profile`, `--no-mdns`, `--no-services`, `--no-names`, Duplicate IP flags, Loopback flags (including SSH fallback), Inventory toggles, SNMPv2c/v3 credentials, and `--arp-table`; exits `0` on success or `1` with diagnostics on `stderr`.
@@ -29,7 +29,7 @@ Omalanscan follows the standard Omarchy single-binary layout with a flat `src/` 
 - **`src/audit.{h,cpp}`** — Wave 1 & Wave 2 native network audit engine: TLS certificate inspection (`QSslSocket`), SSH/FTP/SMTP banners, SMB2 Negotiate codec & signing audit, UDP DNS/NTP probes, Linux Netlink `RTM_GETNEIGH` IPv6 neighbor discovery, baseline drift, RFC 2131 DHCP Discover/Offer rogue DHCP probe, gateway/DNS health, SNMP `BRIDGE-MIB`/`Q-BRIDGE-MIB` CAM + VLAN + routing table + Cisco CDP walks, and executive `evaluateAuditFindings()` engine.
 - **`src/printer.{h,cpp}`** — Native PDF export (`QPdfWriter` + `QTextDocument` + atomic `QSaveFile`) and CUPS printer discovery/printing (`QPrinterInfo` + `QPrinter`).
 - **`src/report.{h,cpp}`** — Shared 4-level report serializer (`Summary`, `Standard`, `Diagnostics`, `Full`) generating RFC 4180 CSV (6, 11, 15, or 25 columns), Schema v2 unified JSON with SHA-256 provenance, and print-ready executive HTML audit reports.
-- **`src/jsonstore.h` / `src/favorites.{h,cpp}` / `src/history.{h,cpp}` / `src/profiles.{h,cpp}`** — Atomic `QSaveFile` JSON array persistence under `~/.local/share/omalanscan/`.
+- **`src/jsonstore.h` / `src/favorites.{h,cpp}` / `src/history.{h,cpp}` / `src/profiles.{h,cpp}`** — Atomic `QSaveFile` JSON array persistence under `~/.local/share/sweep/`.
 - **`src/filepicker.h` / `src/portalfilepicker.{h,cpp}`** — Abstract `FilePicker` and native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus implementation with owner-change cleanup and fake injection for tests.
 - **`src/theme.{h,cpp}` / `src/translator.{h,cpp}` / `src/Main.qml`** — Single-window Omarchy Material UI tracking `Theme`, Hyprland rounding (`theme.radius`), `Translator` (`en.json`, `da.json`), and RTL layout live.
 
@@ -94,15 +94,15 @@ Responsive layout invariants:
 
 Dispatched in `src/main.cpp` via `isCliInvocation(argc, argv)` before constructing a desktop window, so standard CLI commands run purely on `QCoreApplication` and `--pdf`/`--print`/`--printer` run on an offscreen `QGuiApplication` (`QT_QPA_PLATFORM=offscreen`) — all with zero display-server dependency (`DISPLAY` and `WAYLAND_DISPLAY` unset). Exit code is `0` on success and `1` on error (`stderr`).
 
-- **GUI entrypoints:** `omalanscan`, `omalanscan open`, `omalanscan --demo`
-- **Info commands:** `omalanscan --help` / `-h` / `help`, `omalanscan --version` / `-v`
-- **`omalanscan subnets [--json]`:** Lists active non-loopback IPv4 subnets (`interface`, `cidr`, `address`, `prefixLength`).
-- **`omalanscan scan [range] [options]`:**
+- **GUI entrypoints:** `sweep`, `sweep open`, `sweep --demo`
+- **Info commands:** `sweep --help` / `-h` / `help`, `sweep --version` / `-v`
+- **`sweep subnets [--json]`:** Lists active non-loopback IPv4 subnets (`interface`, `cidr`, `address`, `prefixLength`).
+- **`sweep scan [range] [options]`:**
   - Positional `[range]` optional (falls back to `--profile` range, then first auto-detected local subnet).
   - Output formats: formatted table (default), `--csv`, `--json` (Schema v2), `--pdf <file>`, and `--print` / `--printer <name>`, with CSV/JSON detail controlled by `--level <summary|standard|diagnostics|full>` (also accepts `1`–`4` or `audit`; default `full`).
   - Targeting & probing: `--ports <spec>`, `--profile <name>`, `--no-mdns`, `--no-services`, `--no-names`, `--arp-table <path>`.
   - Modules, Audit & SNMP: `--audit`, `--[no-]audit-wave1`, `--[no-]audit-wave2`, `--[no-]duplicate-ip`, `--[no-]active-arp`, `--icmp-broadcast`, `--[no-]loopback`, `--loopback-ssh`, `--ssh-user <user>`, `--[no-]inventory`, `--snmp-community <str>`, `--snmp-version <2c|3>`, `--snmp-user <user>`, `--snmp-auth-proto <SHA|SHA256|MD5>`, `--snmp-auth-pass <pw>`, `--snmp-port <port>`.
-- **`omalanscan wol <mac> [--broadcast <ip>] [--port <n>] [--json]`:** Sends a 102-byte Wake-on-LAN magic packet (defaults: `255.255.255.255:9`).
+- **`sweep wol <mac> [--broadcast <ip>] [--port <n>] [--json]`:** Sends a 102-byte Wake-on-LAN magic packet (defaults: `255.255.255.255:9`).
 
 See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, Schema v2 JSON structure, and SNMP OID tables.
 
@@ -110,19 +110,19 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 
 ## Build, Installation & Distribution
 
-- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link `omalanscan` with `-Wl,--gc-sections -s` (zero warnings under `-Wall -Wextra`).
+- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link `sweep` with `-Wl,--gc-sections -s` (zero warnings under `-Wall -Wextra`).
 - **Local source install:** `bin/build && bin/test && cmake --install build --prefix ~/.local` installs:
-  - `~/.local/bin/omalanscan`
-  - `~/.local/share/applications/omalanscan.desktop`
-  - `~/.local/share/icons/hicolor/scalable/apps/omalanscan.svg`
-  - `~/.local/share/licenses/omalanscan/LICENSE`
-- **Offline USB transport bundle (outside the Git repo):** Packs `bin/omalanscan`, `share/`, `LICENSE`, `README.md`, `source/omalanscan-1.0.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
-- **User state directory (`~/.local/share/omalanscan/`):** `favorites.json`, `known-hosts.json`, and `profiles.json` (all written atomically via `src/jsonstore.h`).
+  - `~/.local/bin/sweep`
+  - `~/.local/share/applications/sweep.desktop`
+  - `~/.local/share/icons/hicolor/scalable/apps/sweep.svg`
+  - `~/.local/share/licenses/sweep/LICENSE`
+- **Offline USB transport bundle (outside the Git repo):** Packs `bin/sweep`, `share/`, `LICENSE`, `README.md`, `source/sweep-1.0.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
+- **User state directory (`~/.local/share/sweep/`):** `favorites.json`, `known-hosts.json`, and `profiles.json` (all written atomically via `src/jsonstore.h`).
 - **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
 
 ---
 
-## Testing Strategy (`tests/omalanscan_tests.cpp`)
+## Testing Strategy (`tests/sweep_tests.cpp`)
 
 All 33 offscreen tests run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and never touch the user's real LAN:
 
@@ -137,7 +137,7 @@ All 33 offscreen tests run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and neve
 
 ## Implemented Modules (Reference for Agents & Contributors)
 
-All native networking modules live flat in `src/` under `namespace omalanscan` (auto-discovered by `CMakeLists.txt` via `file(GLOB ...)`):
+All native networking modules live flat in `src/` under `namespace sweep` (auto-discovered by `CMakeLists.txt` via `file(GLOB ...)`):
 
 | Module | Key Types & Functions | Notes / Invariants |
 | --- | --- | --- |
@@ -157,9 +157,9 @@ All native networking modules live flat in `src/` under `namespace omalanscan` (
 | `src/printer.{h,cpp}` | `availablePrinters`, `defaultPrinterName`, `exportAuditPdfToFile`, `printAuditToPrinter` | Native atomic PDF renderer (`QPdfWriter` + `QSaveFile`) and CUPS printer output (`QPrinter` / `QPrinterInfo`). |
 | `src/report.{h,cpp}` | `ExportLevel`, `parseExportLevel`, `ReportContext`, `escapeCsvField`, `buildComprehensiveCsv`, `buildUnifiedReportJson`, `buildAuditReportHtml` | Shared 4-level report serializer (`Summary`, `Standard`, `Diagnostics`, `Full`) + print-ready HTML executive audit renderer for GUI, PDF, Printer, and CLI. |
 | `src/scanner.{h,cpp}` | `ScanConfig`, `defaultServicePorts`, `probeTcpServices`, `extractHttpSummary`, `Scanner` | Multi-phase, off-GUI-thread worker pool orchestrating discovery, ARP/OUI, mDNS/DNS/NetBIOS, TCP services, Duplicate IP, Loopback, SNMP inventory, and Wave 1/2 audits. |
-| `src/favorites.{h,cpp}` | `FavoriteHost`, `FavoritesStore` | Atomic IPv4-keyed Favorites in `~/.local/share/omalanscan/favorites.json` with offline seeding for Wake-on-LAN. |
-| `src/history.{h,cpp}` | `KnownHost`, `HistoryStore` | Atomic known-host baseline in `~/.local/share/omalanscan/known-hosts.json` powering the `NEW` badge. |
-| `src/profiles.{h,cpp}` | `ScanProfile`, `PortListParseResult`, `defaultPortsSpec`, `parsePortList`, `ProfileStore` | Custom TCP port list parser (`1..65535`) and named scan profile persistence in `~/.local/share/omalanscan/profiles.json`. |
+| `src/favorites.{h,cpp}` | `FavoriteHost`, `FavoritesStore` | Atomic IPv4-keyed Favorites in `~/.local/share/sweep/favorites.json` with offline seeding for Wake-on-LAN. |
+| `src/history.{h,cpp}` | `KnownHost`, `HistoryStore` | Atomic known-host baseline in `~/.local/share/sweep/known-hosts.json` powering the `NEW` badge. |
+| `src/profiles.{h,cpp}` | `ScanProfile`, `PortListParseResult`, `defaultPortsSpec`, `parsePortList`, `ProfileStore` | Custom TCP port list parser (`1..65535`) and named scan profile persistence in `~/.local/share/sweep/profiles.json`. |
 | `src/cli.{h,cpp}` | `isCliInvocation`, `runCli` | Zero-display CLI (`scan`, `subnets`, `wol`, `--help`, `--version`) on `QCoreApplication` (and offscreen `QGuiApplication` for `--pdf`/`--print`). |
 | `src/hostmodel.{h,cpp}` | `ServiceInfo`, `HostRecord`, `HostModel`, `HostFilterModel` | Live-updating sorted host list model + multi-field and keyword proxy filter (`new`, `duplicate`, `loopback`, `audit`). |
 | `src/filepicker.h` / `src/portalfilepicker.{h,cpp}` | `FilePicker`, `PortalFilePicker` | Native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus dialog with test fake support. |

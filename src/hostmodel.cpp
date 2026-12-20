@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace omalanscan {
+namespace sweep {
 
 bool HostRecord::hasService(const QString &serviceName) const {
     for (const ServiceInfo &svc : services) {
@@ -651,4 +651,4 @@ QVariantMap HostFilterModel::get(int proxyRow) const {
     return out;
 }
 
-} // namespace omalanscan
+} // namespace sweep

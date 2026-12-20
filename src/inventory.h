@@ -10,7 +10,7 @@
 
 #include <atomic>
 
-namespace omalanscan {
+namespace sweep {
 
 // Hardware, OS, uptime, and administrative identity from SNMPv2-MIB::system
 // and optional ENTITY-MIB chassis fields.
@@ -126,9 +126,9 @@ LanContextInfo collectLanContext(const QString &arpTablePath = QStringLiteral("/
                                  const QString &routePath = QStringLiteral("/proc/net/route"),
                                  const QString &resolvPath = QStringLiteral("/etc/resolv.conf"));
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::SnmpSystemInfo)
-Q_DECLARE_METATYPE(omalanscan::NetworkInterfaceSummary)
-Q_DECLARE_METATYPE(omalanscan::LldpNeighbor)
-Q_DECLARE_METATYPE(omalanscan::HostInventoryResult)
+Q_DECLARE_METATYPE(sweep::SnmpSystemInfo)
+Q_DECLARE_METATYPE(sweep::NetworkInterfaceSummary)
+Q_DECLARE_METATYPE(sweep::LldpNeighbor)
+Q_DECLARE_METATYPE(sweep::HostInventoryResult)

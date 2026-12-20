@@ -15,7 +15,7 @@
 
 #include <optional>
 
-namespace omalanscan {
+namespace sweep {
 
 // A single responsive network service detected on a host.
 struct ServiceInfo {
@@ -172,7 +172,7 @@ private:
     bool m_favoritesOnly = false;
 };
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::ServiceInfo)
-Q_DECLARE_METATYPE(omalanscan::HostRecord)
+Q_DECLARE_METATYPE(sweep::ServiceInfo)
+Q_DECLARE_METATYPE(sweep::HostRecord)

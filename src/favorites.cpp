@@ -7,7 +7,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 
-namespace omalanscan {
+namespace sweep {
 
 bool FavoriteHost::matches(const QString &otherIp) const {
     return !ip.isEmpty() && ip == otherIp.trimmed();
@@ -131,4 +131,4 @@ bool FavoritesStore::updateSeen(const HostRecord &record) {
     return changed;
 }
 
-} // namespace omalanscan
+} // namespace sweep

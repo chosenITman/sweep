@@ -4,7 +4,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace omalanscan {
+namespace sweep {
 
 // Builds a standard 102-byte Wake-on-LAN magic packet:
 // 6 bytes of 0xFF followed by 16 repetitions of the 6-byte target MAC address.
@@ -16,4 +16,4 @@ QByteArray buildWakeOnLanPacket(const QString &mac);
 bool sendWakeOnLan(const QString &mac, const QString &broadcastIp = QStringLiteral("255.255.255.255"),
                    quint16 port = 9, QString *errorOut = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep

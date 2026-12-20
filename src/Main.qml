@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 520
     minimumHeight: 420
     visible: true
-    title: "Omalanscan"
+    title: "Sweep"
     color: theme.background
 
     Material.theme: theme.light ? Material.Light : Material.Dark

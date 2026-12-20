@@ -29,7 +29,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
@@ -1504,4 +1504,4 @@ QVector<AuditFinding> evaluateAuditFindings(const QVector<HostRecord> &hosts,
     return findings;
 }
 
-} // namespace omalanscan
+} // namespace sweep

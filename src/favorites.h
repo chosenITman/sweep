@@ -5,7 +5,7 @@
 #include <QString>
 #include <QVector>
 
-namespace omalanscan {
+namespace sweep {
 
 // Persistent favorite (pinned) LAN device stored in favorites.json.
 // Keyed by IPv4 address so multi-IP / aliased servers sharing a single MAC
@@ -22,7 +22,7 @@ struct FavoriteHost {
 };
 
 // JSON persistence layer for saved Favorites using atomic QSaveFile writes.
-// Defaults to ~/.local/share/omalanscan/favorites.json; path is injectable for tests.
+// Defaults to ~/.local/share/sweep/favorites.json; path is injectable for tests.
 class FavoritesStore {
 public:
     explicit FavoritesStore(QString storagePath = {});
@@ -52,4 +52,4 @@ private:
     QVector<FavoriteHost> m_entries;
 };
 
-} // namespace omalanscan
+} // namespace sweep

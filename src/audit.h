@@ -13,7 +13,7 @@
 
 #include <atomic>
 
-namespace omalanscan {
+namespace sweep {
 
 struct HostRecord;
 struct KnownHost;
@@ -254,14 +254,14 @@ QVector<AuditFinding> evaluateAuditFindings(const QVector<HostRecord> &hosts,
                                             const Wave2InfrastructureAudit &wave2,
                                             const QString &sipAlgStatus);
 
-} // namespace omalanscan
+} // namespace sweep
 
-Q_DECLARE_METATYPE(omalanscan::TlsCertInfo)
-Q_DECLARE_METATYPE(omalanscan::SmbAuditInfo)
-Q_DECLARE_METATYPE(omalanscan::Ipv6Neighbor)
-Q_DECLARE_METATYPE(omalanscan::AuditFinding)
-Q_DECLARE_METATYPE(omalanscan::DhcpServerOffer)
-Q_DECLARE_METATYPE(omalanscan::SwitchCamEntry)
-Q_DECLARE_METATYPE(omalanscan::SwitchVlanInfo)
-Q_DECLARE_METATYPE(omalanscan::SnmpRouteEntry)
-Q_DECLARE_METATYPE(omalanscan::CdpNeighbor)
+Q_DECLARE_METATYPE(sweep::TlsCertInfo)
+Q_DECLARE_METATYPE(sweep::SmbAuditInfo)
+Q_DECLARE_METATYPE(sweep::Ipv6Neighbor)
+Q_DECLARE_METATYPE(sweep::AuditFinding)
+Q_DECLARE_METATYPE(sweep::DhcpServerOffer)
+Q_DECLARE_METATYPE(sweep::SwitchCamEntry)
+Q_DECLARE_METATYPE(sweep::SwitchVlanInfo)
+Q_DECLARE_METATYPE(sweep::SnmpRouteEntry)
+Q_DECLARE_METATYPE(sweep::CdpNeighbor)

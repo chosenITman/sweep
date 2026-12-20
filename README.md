@@ -1,12 +1,12 @@
-# Omalanscan `v1.0.0`
+# Sweep `v1.0.0`
 
 **A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool for [Omarchy](https://omarchy.org).**
 
-Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Omalanscan follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
+Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Sweep follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
 
 > **Version 1.0.0** — First full production release. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
-![Omalanscan scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
+![Sweep scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
 
 ---
 
@@ -44,13 +44,13 @@ Flags multiple MAC addresses claiming the same IPv4 address with colliding MACs,
 - **Optional switch/router SNMP ARP walk:** Walks `ipNetToMediaPhysAddress` (`1.3.6.1.2.1.4.22.1.2`) and `ipNetToPhysicalPhysAddress` (`1.3.6.1.2.1.4.35.1.4`) on managed switches and routers when SNMP credentials are configured.
 
 ### 3. Loopback Interface Discovery
-Standard LAN sweeps cannot see internal host loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, router `/32` management loopbacks). Omalanscan queries hosts directly (`LO` badge + full breakdown in the expanded drawer):
+Standard LAN sweeps cannot see internal host loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, router `/32` management loopbacks). Sweep queries hosts directly (`LO` badge + full breakdown in the expanded drawer):
 - **Native SNMPv2c & SNMPv3 client:** Walks `IF-MIB` (`1.3.6.1.2.1.2.2`, filtering `ifType == 24` `softwareLoopback`) and `IP-ADDR-MIB` (`1.3.6.1.2.1.4.20`) to extract interface name (`ifDescr`), operational status (`ifOperStatus`), and bound IPs/netmasks. Supports SNMPv2c communities and SNMPv3 USM discovery + `noAuthNoPriv` / `authNoPriv` (`MD5`, `SHA`, `SHA256`).
 - **Local host inspection:** Automatically inspects the scanning machine's own loopback interfaces via `QNetworkInterface`.
 - **Optional non-interactive SSH fallback:** Queries remote Linux/BSD/network hosts via key-based SSH (`BatchMode=yes`, `ip addr show` / `ifconfig`) when SNMP is unavailable.
 
 ### 4. Hardware, Interface & LLDP Topology Inventory
-When SNMP credentials are configured and Inventory is enabled, Omalanscan enriches every SNMP-capable switch, router, NAS, hypervisor, or server:
+When SNMP credentials are configured and Inventory is enabled, Sweep enriches every SNMP-capable switch, router, NAS, hypervisor, or server:
 - **System & chassis identity:** `SNMPv2-MIB::system` (`sysDescr`, `sysObjectID`, `sysUpTime`, `sysContact`, `sysName`, `sysLocation`) plus `ENTITY-MIB` (`entPhysicalModelName`, `entPhysicalSerialNum`).
 - **Interface inventory:** `IF-MIB` interface counts, operational up/down status, MACs, and link speeds (supporting both `ifSpeed` and 10G+ `ifHighSpeed`).
 - **LLDP neighbor topology:** IEEE 802.1AB `LLDP-MIB` (`1.0.8802.1.1.2`) local-to-remote switch port links, neighbor system names, port descriptions, and chassis IDs.
@@ -75,9 +75,9 @@ Test whether your gateway/router has a broken **SIP ALG** rewriting VoIP packets
 - Includes a ready-to-deploy zero-dependency Python 3 reflector + systemd unit in [server/sip-reflector/](server/sip-reflector/README.md).
 
 ### 7. Desktop Workflow, Favorites, Profiles & Live Filtering
-- **Persistent Favorites (`S` / `F`):** Pin important devices (`~/.local/share/omalanscan/favorites.json`, IPv4-keyed for multi-IP/VIP hosts). Favorites remain visible as `Offline` when powered down so **Wake-on-LAN** (`W`) works anytime.
-- **New Device History (`NEW` badge):** Tracks known hosts (`~/.local/share/omalanscan/known-hosts.json`) and badges newly joined devices automatically.
-- **Custom Ports & Scan Profiles (`P`):** Save named target ranges and custom TCP port lists (e.g., `80, 443, 22, Proxmox:8006, Forgejo:3000`) to `~/.local/share/omalanscan/profiles.json`.
+- **Persistent Favorites (`S` / `F`):** Pin important devices (`~/.local/share/sweep/favorites.json`, IPv4-keyed for multi-IP/VIP hosts). Favorites remain visible as `Offline` when powered down so **Wake-on-LAN** (`W`) works anytime.
+- **New Device History (`NEW` badge):** Tracks known hosts (`~/.local/share/sweep/known-hosts.json`) and badges newly joined devices automatically.
+- **Custom Ports & Scan Profiles (`P`):** Save named target ranges and custom TCP port lists (e.g., `80, 443, 22, Proxmox:8006, Forgejo:3000`) to `~/.local/share/sweep/profiles.json`.
 - **Scan Modules & SNMP Dialog (`M`):** Configure Duplicate IP, Loopback, Inventory, SSH fallback, and SNMPv2c/v3 settings with inline contextual help captions under every option.
 - **One-click host actions:** Open HTTP/HTTPS/IPP (including custom web ports) in your browser, launch SSH in your terminal, open RDP in Remmina, mount SMB shares in your file manager, copy IP/MAC, or send a 102-byte Wake-on-LAN magic packet.
 - **Rich live filter (`/`):** Filter instantaneously by IP, hostname, MAC, vendor, workgroup, service, hardware/OS, model/serial, location, LLDP neighbor, TLS/SMB/IPv6/switch port, or special keywords: `new`, `duplicate` / `dup` / `conflict`, `loopback` / `lo`, and `audit` / `risk` / `warning`.
@@ -111,14 +111,14 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 
 | Command | Description |
 | --- | --- |
-| `omalanscan` | Launch the desktop UI |
-| `omalanscan open` | Launch the desktop UI explicitly |
-| `omalanscan --demo` | Launch the desktop UI with synthetic RFC 5737 hosts |
-| `omalanscan scan [range] [options]` | Scan a subnet or IP range headlessly (defaults to active local subnet) |
-| `omalanscan subnets [--json]` | List active non-loopback IPv4 subnets |
-| `omalanscan wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
-| `omalanscan --help` / `-h` / `help` | Show CLI usage and options |
-| `omalanscan --version` / `-v` | Print version (`omalanscan 1.0.0`) |
+| `sweep` | Launch the desktop UI |
+| `sweep open` | Launch the desktop UI explicitly |
+| `sweep --demo` | Launch the desktop UI with synthetic RFC 5737 hosts |
+| `sweep scan [range] [options]` | Scan a subnet or IP range headlessly (defaults to active local subnet) |
+| `sweep subnets [--json]` | List active non-loopback IPv4 subnets |
+| `sweep wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
+| `sweep --help` / `-h` / `help` | Show CLI usage and options |
+| `sweep --version` / `-v` | Print version (`sweep 1.0.0`) |
 
 ### `scan` Options
 
@@ -133,7 +133,7 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `--audit-wave1` / `--no-audit-wave1` | off | Enable/disable Wave 1 Audit (TLS certs, SSH/FTP/SMB2 banners, UDP DNS/NTP, IPv6, drift, findings) |
 | `--audit-wave2` / `--no-audit-wave2` | off | Enable/disable Wave 2 Audit (gateway/DNS health, rogue DHCP probe, SNMP CAM/VLAN/routes/CDP) |
 | `--ports <spec>` | default 7 ports | Custom TCP ports (e.g., `"22, 80, Proxmox:8006, Forgejo:3000"`) |
-| `--profile <name>` | none | Load range and custom ports from `~/.local/share/omalanscan/profiles.json` |
+| `--profile <name>` | none | Load range and custom ports from `~/.local/share/sweep/profiles.json` |
 | `--no-mdns` | mDNS on | Skip RFC 6762 mDNS / Bonjour discovery |
 | `--no-services` | services on | Skip TCP service port probing |
 | `--no-names` | names on | Skip reverse DNS and NetBIOS hostname resolution |
@@ -164,34 +164,34 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 
 ```bash
 # List active local subnets
-omalanscan subnets --json
+sweep subnets --json
 
 # Quick formatted table scan of your active subnet
-omalanscan scan
+sweep scan
 
 # Level 1 lightweight CSV inventory
-omalanscan scan 192.168.1.0/24 --csv --level summary > inventory.csv
+sweep scan 192.168.1.0/24 --csv --level summary > inventory.csv
 
 # Level 3 network diagnostics (Duplicate IPs + Loopbacks via SNMPv2c)
-omalanscan scan 192.168.1.0/24 --loopback --snmp-community public --csv --level diagnostics > diag.csv
+sweep scan 192.168.1.0/24 --loopback --snmp-community public --csv --level diagnostics > diag.csv
 
 # Level 4 full network audit (Wave 1 + Wave 2) exported to both JSON and printable PDF
-omalanscan scan 192.168.1.0/24 \
+sweep scan 192.168.1.0/24 \
   --audit --loopback --inventory \
   --snmp-version 3 --snmp-user netaudit --snmp-auth-proto SHA256 --snmp-auth-pass 'readonly-pass' \
   --pdf lan-audit.pdf --json --level full > lan-audit.json
 
 # Print a Wave 1 + Wave 2 audit directly to your default CUPS printer
-omalanscan scan 192.168.1.0/24 --audit --print
+sweep scan 192.168.1.0/24 --audit --print
 
 # Loopback discovery via key-based SSH fallback on a homelab subnet
-omalanscan scan --profile Homelab --loopback-ssh --ssh-user admin --json
+sweep scan --profile Homelab --loopback-ssh --ssh-user admin --json
 
 # Custom TCP port scan
-omalanscan scan 192.168.1.0/24 --ports "22, 80, 443, Proxmox:8006, Forgejo:3000"
+sweep scan 192.168.1.0/24 --ports "22, 80, 443, Proxmox:8006, Forgejo:3000"
 
 # Wake a sleeping host over UDP
-omalanscan wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
+sweep wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
 ```
 
 ---
@@ -227,7 +227,7 @@ omalanscan wol AA:BB:CC:DD:EE:FF --broadcast 192.168.1.255 --port 9 --json
 Preview the desktop UI or capture screenshots using synthetic RFC 5737 hosts (`192.0.2.0/24`) without touching your real LAN or user data:
 
 ```bash
-./build/omalanscan --demo
+./build/sweep --demo
 ```
 
 ---
@@ -244,12 +244,12 @@ bin/test
 cmake --install build --prefix ~/.local
 ```
 
-This installs the single standalone binary (`~/.local/bin/omalanscan`), desktop entry (`~/.local/share/applications/omalanscan.desktop`), radar icon (`~/.local/share/icons/hicolor/scalable/apps/omalanscan.svg`), and license so **Omalanscan** appears in the Omarchy app launcher (`Super + Space`) and on your `PATH`.
+This installs the single standalone binary (`~/.local/bin/sweep`), desktop entry (`~/.local/share/applications/sweep.desktop`), radar icon (`~/.local/share/icons/hicolor/scalable/apps/sweep.svg`), and license so **Sweep** appears in the Omarchy app launcher (`Super + Space`) and on your `PATH`.
 
 Optional capability for raw `AF_PACKET` active ARP probing (passive ARP, MAC flapping, SNMP ARP walks, and all other features work unprivileged without this):
 
 ```bash
-sudo setcap cap_net_raw+ep ~/.local/bin/omalanscan
+sudo setcap cap_net_raw+ep ~/.local/bin/sweep
 ```
 
 To uninstall a local source install later:
@@ -260,32 +260,34 @@ xargs rm -f < build/install_manifest.txt
 
 ### 2. Offline USB Transfer (Other Omarchy Machines)
 
-To install on another Omarchy PC without Git or network access, use an offline USB bundle (`omalanscan-1.0.0-omarchy-usb.tar.gz`):
+To install on another Omarchy PC without Git or network access, use an offline USB bundle (`sweep-1.0.0-omarchy-usb.tar.gz`):
 
 ```bash
-tar -xzf omalanscan-1.0.0-omarchy-usb.tar.gz
-./omalanscan-1.0.0-omarchy-usb/install-on-omarchy.sh
+tar -xzf sweep-1.0.0-omarchy-usb.tar.gz
+./sweep-1.0.0-omarchy-usb/install-on-omarchy.sh
 ```
 
 - **Fast path (~1s):** Installs the prebuilt Release binary directly into `~/.local`.
 - **Automatic offline fallback (~15s):** If the target machine runs a different Qt 6 ABI, `install-on-omarchy.sh` automatically compiles from the bundled source tarball and installs into `~/.local`.
-- **Uninstall:** Run `./omalanscan-1.0.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
+- **Uninstall:** Run `./sweep-1.0.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
 
 ### 3. System Package (Future)
 
-When packaged upstream for Omarchy, the `PKGBUILD` lives in `omacom/omarchy-pkgs` rather than inside this repository. Remove any `~/.local` install first (`xargs rm -f < build/install_manifest.txt`) so the local `.desktop` entry does not shadow `/usr/share/applications/omalanscan.desktop`.
+When packaged upstream for Omarchy, the `PKGBUILD` lives in `omacom/omarchy-pkgs` rather than inside this repository. Remove any `~/.local` install first (`xargs rm -f < build/install_manifest.txt`) so the local `.desktop` entry does not shadow `/usr/share/applications/sweep.desktop`.
 
 ---
 
 ## Local User Data
 
-All user state is written atomically via `QSaveFile` under `~/.local/share/omalanscan/`:
+All user state is written atomically via `QSaveFile` under `~/.local/share/sweep/`:
 
 | File | Purpose |
 | --- | --- |
 | `favorites.json` | Pinned LAN devices (keyed by IPv4 for multi-IP / VIP host support) |
 | `known-hosts.json` | Previously observed online hosts used for the `NEW` device badge |
 | `profiles.json` | Saved scan profiles and custom TCP port lists |
+
+*(Upgrading from **Omalanscan**? On first run, Sweep automatically copies any existing `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/` without overwriting existing files.)*
 
 ---
 

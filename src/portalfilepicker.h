@@ -5,7 +5,7 @@
 #include <QDBusObjectPath>
 #include <QDBusServiceWatcher>
 
-namespace omalanscan {
+namespace sweep {
 
 // Native SaveFile dialog via org.freedesktop.portal.FileChooser over session D-Bus.
 // Handles portal cancellation, missing portal service, and portal owner restarts
@@ -34,4 +34,4 @@ private:
     std::function<void(const QString &, const QString &)> m_pendingCallback;
 };
 
-} // namespace omalanscan
+} // namespace sweep

@@ -1,6 +1,6 @@
-# Omalanscan SIP ALG Reflector (Linux / Debian VM)
+# Sweep SIP ALG Reflector (Linux / Debian VM)
 
-Minimal zero-dependency Python 3 UDP echo daemon for testing whether a client router or firewall has **SIP ALG** enabled. It immediately bounces back exact raw UDP bytes so Omalanscan can detect whether SIP `Via`, `Contact`, or SDP `c=IN IP4` headers were rewritten in transit.
+Minimal zero-dependency Python 3 UDP echo daemon for testing whether a client router or firewall has **SIP ALG** enabled. It immediately bounces back exact raw UDP bytes so Sweep can detect whether SIP `Via`, `Contact`, or SDP `c=IN IP4` headers were rewritten in transit.
 
 ## Command-Line Options
 
@@ -36,7 +36,7 @@ Confirm the daemon is listening and echoing UDP packets:
 ss -ulnp | grep 5060
 ```
 
-Then enter your reflector's public IP or hostname in Omalanscan's **SIP reflector IP** field and click **Check SIP ALG**:
+Then enter your reflector's public IP or hostname in Sweep's **SIP reflector IP** field and click **Check SIP ALG**:
 - **`SIP ALG: OFF`** — Payload returned byte-for-byte unchanged.
 - **`SIP ALG: ON`** — An inline router/firewall rewrote SIP or SDP headers.
 - **`SIP ALG: TIMEOUT`** — UDP 5060 was blocked or the reflector is unreachable.

@@ -6,7 +6,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 
-namespace omalanscan {
+namespace sweep {
 
 QString normalizeMac(const QString &raw) {
     QString hex;
@@ -87,4 +87,4 @@ QHash<quint32, ArpEntry> readSystemArpTable(const QString &path) {
     return parseArpTableText(QString::fromUtf8(file.readAll()));
 }
 
-} // namespace omalanscan
+} // namespace sweep

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal zero-dependency UDP 5060 echo reflector for Omalanscan SIP ALG detection."""
+"""Minimal zero-dependency UDP 5060 echo reflector for Sweep SIP ALG detection."""
 
 import argparse
 import signal

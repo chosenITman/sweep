@@ -20,20 +20,20 @@
 
 #include <cstdio>
 
-namespace omalanscan {
+namespace sweep {
 
 namespace {
 
 void printUsage() {
     QTextStream out(stdout);
-    out << "Omalanscan — fast, native Linux LAN scanner\n\n"
+    out << "Sweep — fast, native Linux LAN scanner\n\n"
         << "Usage:\n"
-        << "  omalanscan                              Launch desktop UI\n"
-        << "  omalanscan --demo                       Launch desktop UI with synthetic RFC 5737 hosts\n"
-        << "  omalanscan scan [range] [options]       Scan a subnet or IP range headlessly\n"
-        << "  omalanscan subnets [--json]             List active local IPv4 subnets\n"
-        << "  omalanscan wol <mac> [options]          Send a Wake-on-LAN magic packet\n"
-        << "  omalanscan --help | --version           Show help or version\n\n"
+        << "  sweep                              Launch desktop UI\n"
+        << "  sweep --demo                       Launch desktop UI with synthetic RFC 5737 hosts\n"
+        << "  sweep scan [range] [options]       Scan a subnet or IP range headlessly\n"
+        << "  sweep subnets [--json]             List active local IPv4 subnets\n"
+        << "  sweep wol <mac> [options]          Send a Wake-on-LAN magic packet\n"
+        << "  sweep --help | --version           Show help or version\n\n"
         << "Scan options:\n"
         << "  --json                  Output unified JSON report\n"
         << "  --csv                   Output CSV report\n"
@@ -74,10 +74,10 @@ void printUsage() {
         << "  --port <port>         Destination UDP port (default 9)\n"
         << "  --json                Output machine-readable JSON\n\n"
         << "Examples:\n"
-        << "  omalanscan scan > lan-scan.txt\n"
-        << "  omalanscan scan --json > lan-scan.json\n"
-        << "  omalanscan scan | tee lan-scan.log\n"
-        << "  omalanscan scan 192.168.1.0/24 --ports \"22, 80, Proxmox:8006\"\n";
+        << "  sweep scan > lan-scan.txt\n"
+        << "  sweep scan --json > lan-scan.json\n"
+        << "  sweep scan | tee lan-scan.log\n"
+        << "  sweep scan 192.168.1.0/24 --ports \"22, 80, Proxmox:8006\"\n";
 }
 
 int runSubnets(const QStringList &args) {
@@ -157,7 +157,7 @@ int runWol(const QStringList &args) {
     }
 
     if (mac.isEmpty()) {
-        QTextStream(stderr) << "Usage: omalanscan wol <mac> [--broadcast <ip>] [--port <n>] [--json]\n";
+        QTextStream(stderr) << "Usage: sweep wol <mac> [--broadcast <ip>] [--port <n>] [--json]\n";
         return 1;
     }
 
@@ -562,7 +562,7 @@ int runCli(const QStringList &args, const QString &version) {
         return 0;
     }
     if (cmd == QStringLiteral("-v") || cmd == QStringLiteral("--version")) {
-        QTextStream(stdout) << "omalanscan " << version << "\n";
+        QTextStream(stdout) << "sweep " << version << "\n";
         return 0;
     }
     if (cmd == QStringLiteral("subnets")) {
@@ -575,8 +575,8 @@ int runCli(const QStringList &args, const QString &version) {
         return runScan(args, version);
     }
 
-    QTextStream(stderr) << "Unknown command: " << cmd << "\nRun 'omalanscan --help' for usage.\n";
+    QTextStream(stderr) << "Unknown command: " << cmd << "\nRun 'sweep --help' for usage.\n";
     return 1;
 }
 
-} // namespace omalanscan
+} // namespace sweep

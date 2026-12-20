@@ -9,7 +9,7 @@
 #include <QString>
 #include <QVector>
 
-namespace omalanscan {
+namespace sweep {
 
 // Progressive export detail levels shared by the GUI Export menu and CLI.
 enum class ExportLevel {
@@ -56,4 +56,4 @@ QJsonObject buildUnifiedReportJson(const ReportContext &context,
 QString buildAuditReportHtml(const ReportContext &context,
                              const QVector<HostRecord> &hosts);
 
-} // namespace omalanscan
+} // namespace sweep

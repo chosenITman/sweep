@@ -6,7 +6,7 @@
 #include <QString>
 #include <QVector>
 
-namespace omalanscan {
+namespace sweep {
 
 // Previously seen LAN device recorded in known-hosts.json for new-device detection.
 struct KnownHost {
@@ -19,7 +19,7 @@ struct KnownHost {
 };
 
 // Persistent history of previously seen LAN hosts stored atomically via QSaveFile.
-// Defaults to ~/.local/share/omalanscan/known-hosts.json; path is injectable for tests.
+// Defaults to ~/.local/share/sweep/known-hosts.json; path is injectable for tests.
 class HistoryStore {
 public:
     explicit HistoryStore(QString storagePath = {});
@@ -55,4 +55,4 @@ private:
     QSet<QString> m_baselineMacs;
 };
 
-} // namespace omalanscan
+} // namespace sweep

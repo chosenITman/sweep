@@ -4,7 +4,7 @@
 #include <QString>
 #include <cstdint>
 
-namespace omalanscan {
+namespace sweep {
 
 enum class SipAlgStatus {
     Off,      // Echoed payload matches sent local IP & port (no SIP ALG rewrite)
@@ -29,4 +29,4 @@ SipAlgStatus checkSipAlg(const QString &reflectorHost,
                          uint16_t reflectorPort = 5060,
                          int timeoutMs = 2000);
 
-}  // namespace omalanscan
+}  // namespace sweep

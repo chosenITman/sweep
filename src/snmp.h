@@ -8,7 +8,7 @@
 #include <atomic>
 #include <cstdint>
 
-namespace omalanscan {
+namespace sweep {
 
 enum class SnmpVersion {
     None = 0,
@@ -122,4 +122,4 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
                               QString *errorOut = nullptr,
                               const std::atomic<bool> *cancel = nullptr);
 
-} // namespace omalanscan
+} // namespace sweep

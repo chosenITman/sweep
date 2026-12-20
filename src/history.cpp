@@ -7,7 +7,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 
-namespace omalanscan {
+namespace sweep {
 
 QString HistoryStore::defaultStoragePath() {
     const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -144,4 +144,4 @@ bool HistoryStore::recordScanResults(const QVector<HostRecord> &records, QString
     return save(errorOut);
 }
 
-} // namespace omalanscan
+} // namespace sweep

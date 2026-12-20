@@ -1,5 +1,5 @@
 [Unit]
-Description=Omalanscan SIP ALG UDP 5060 Echo Reflector
+Description=Sweep SIP ALG UDP 5060 Echo Reflector
 After=network-online.target
 Wants=network-online.target
 
