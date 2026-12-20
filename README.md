@@ -1,10 +1,10 @@
-# Sweep `v1.0.0`
+# Sweep `v1.1.0`
 
 **A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool for [Omarchy](https://omarchy.org).**
 
 Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Sweep follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
 
-> **Version 1.0.0** — First full production release. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+> **Version 1.1.0** — Production release with per-network baselines, opt-in native Tailscale scanning, interactive Audit Findings, and executive branded PDF/Print reports. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ![Sweep scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
 
@@ -123,7 +123,7 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `sweep subnets [--json]` | List active non-loopback IPv4 subnets |
 | `sweep wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
 | `sweep --help` / `-h` / `help` | Show CLI usage and options |
-| `sweep --version` / `-v` | Print version (`sweep 1.0.0`) |
+| `sweep --version` / `-v` | Print version (`sweep 1.1.0`) |
 
 ### `scan` Options
 
@@ -285,16 +285,16 @@ xargs rm -f < build/install_manifest.txt
 
 ### 2. Offline USB Transfer (Other Omarchy Machines)
 
-To install on another Omarchy PC without Git or network access, use an offline USB bundle (`sweep-1.0.0-omarchy-usb.tar.gz`):
+To install on another Omarchy PC without Git or network access, use an offline USB bundle (`sweep-1.1.0-omarchy-usb.tar.gz`):
 
 ```bash
-tar -xzf sweep-1.0.0-omarchy-usb.tar.gz
-./sweep-1.0.0-omarchy-usb/install-on-omarchy.sh
+tar -xzf sweep-1.1.0-omarchy-usb.tar.gz
+./sweep-1.1.0-omarchy-usb/install-on-omarchy.sh
 ```
 
 - **Fast path (~1s):** Installs the prebuilt Release binary directly into `~/.local`.
 - **Automatic offline fallback (~15s):** If the target machine runs a different Qt 6 ABI, `install-on-omarchy.sh` automatically compiles from the bundled source tarball and installs into `~/.local`.
-- **Uninstall:** Run `./sweep-1.0.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
+- **Uninstall:** Run `./sweep-1.1.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
 
 ### 3. System Package (Future)
 
@@ -319,7 +319,7 @@ All user state is written atomically via `QSaveFile` under `~/.local/share/sweep
 
 ## Documentation
 
-- **[CHANGELOG.md](CHANGELOG.md)** — Release history and full v1.0.0 summary.
+- **[CHANGELOG.md](CHANGELOG.md)** — Release history and full v1.1.0 summary.
 - **[docs/modules-and-exports.md](docs/modules-and-exports.md)** — Detailed user & technical guide to Duplicate IP Detection, Loopback Detection, Wave 1 & Wave 2 Audit modules, SNMPv2c/v3 configuration & OID reference, Hardware/LLDP Inventory, SIP ALG testing, 4-level CSV / Schema v2 JSON export formats, and PDF/CUPS printing.
 - **[docs/architecture.md](docs/architecture.md)** — Complete C++17 / Qt 6 architecture, multi-phase native discovery pipeline, module inventory, invariants, testing strategy, and roadmap.
 - **[server/sip-reflector/README.md](server/sip-reflector/README.md)** — Setup guide for the zero-dependency UDP 5060 SIP ALG echo reflector daemon.

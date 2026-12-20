@@ -4,7 +4,7 @@ This repository is an Omarchy desktop application built from the `omarchy-make-a
 
 ## Guiding Rules
 
-1. **Follow the `omarchy-make-app` skill.** Read `/home/andrew/.gemini/config/skills/omarchy-make-app/SKILL.md` (and `patterns.md` before laying out multi-pane or expandable views) before writing code.
+1. **Follow the `omarchy-make-app` skill.** Read `/usr/share/omarchy/default/agents/skills/omarchy-make-app/SKILL.md` (and `patterns.md` before laying out multi-pane or expandable views) before writing code.
 2. **100% native C++ scanner — never wrap `nmap`, `arp-scan`, `fping`, `snmpwalk`, `tailscale`, or similar CLI tools.** All host discovery, ARP parsing, active ARP framing, OUI vendor lookup, NetBIOS/DNS/mDNS hostname resolution, TCP service probing, Tailscale LocalAPI queries (`/run/tailscale/tailscaled.sock`), TLS/SMB2/UDP DNS & NTP/Netlink IPv6/DHCP auditing, SNMPv2c/v3 walks, SIP ALG probing, and Wake-on-LAN packet transmission must be implemented natively in C++.
    - External programs are only launched when the user explicitly triggers an action on a discovered host (browser for HTTP/HTTPS/IPP, terminal for SSH, Remmina/RDP client for RDP, file manager for SMB), or when the user explicitly enables optional non-interactive key-based SSH loopback fallback (`--loopback-ssh`).
 3. **Keep it simple and cohesive.** Follow the architecture and invariants in [docs/architecture.md](docs/architecture.md) and [docs/modules-and-exports.md](docs/modules-and-exports.md).

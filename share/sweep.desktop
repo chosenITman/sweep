@@ -7,6 +7,6 @@ Comment[da]=Hurtig, indbygget LAN-scanner til Omarchy
 Exec=sweep
 Icon=sweep
 Terminal=false
-Categories=Network;System;Utility;
+Categories=Network;Monitor;
 Keywords=lan;ip;scanner;network;arp;wol;remmina;
 StartupWMClass=sweep

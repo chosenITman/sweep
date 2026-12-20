@@ -1,4 +1,4 @@
-# Sweep Architecture & Design Specification (`v1.0.0`)
+# Sweep Architecture & Design Specification (`v1.1.0`)
 
 ## Goal
 
@@ -120,7 +120,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
   - `~/.local/share/applications/sweep.desktop`
   - `~/.local/share/icons/hicolor/scalable/apps/sweep.svg`
   - `~/.local/share/licenses/sweep/LICENSE`
-- **Offline USB transport bundle (outside the Git repo):** Packs `bin/sweep`, `share/`, `LICENSE`, `README.md`, `source/sweep-1.0.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
+- **Offline USB transport bundle (outside the Git repo):** Packs `bin/sweep`, `share/`, `LICENSE`, `README.md`, `source/sweep-1.1.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
 - **User state directory (`~/.local/share/sweep/`):** `favorites.json`, `known-hosts.json`, `profiles.json`, and `settings.json` (all written atomically via `src/jsonstore.h`).
 - **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
 
@@ -175,7 +175,7 @@ All native networking modules live flat in `src/` under `namespace sweep` (auto-
 
 ## Release History & Roadmap
 
-### v1.0.0 — Full Production Release (Current)
+### v1.1.0 — Current Release
 - [x] **Core Native Scanner:** Parallel ICMP + non-blocking TCP reachability, `/proc/net/arp`, IEEE OUI lookup, Reverse DNS, NetBIOS (`NBSTAT`), RFC 6762 mDNS/DNS-SD, TCP service probing & HTTP banner grab, Wake-on-LAN
 - [x] **Workflow & Headless CLI:** Persistent IPv4-keyed Favorites (`favorites.json`), Scan History & `NEW` badge (`known-hosts.json`), Custom Ports & Scan Profiles (`profiles.json`), zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`)
 - [x] **Network Diagnostics & SNMP:** SIP ALG Detector + standalone reflector daemon, native ASN.1 BER SNMPv2c/v3 client, Duplicate IP Detection (passive ARP, MAC flapping, `AF_PACKET` active ARP, ICMP broadcast, SNMP ARP walks), Loopback Discovery (SNMP `IF-MIB`/`IP-ADDR-MIB`, local, SSH fallback), Hardware/OS/Interface/LLDP Inventory

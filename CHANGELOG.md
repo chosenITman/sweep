@@ -2,7 +2,7 @@
 
 All notable changes to **Sweep** are documented in this file.
 
-## [Unreleased]
+## [1.1.0] — 2026-12-20
 
 ### Added
 - **Rename to Sweep & Automatic Legacy Migration:** Renamed from **Omalanscan** to **Sweep** (`sweep` binary, `sweep::` namespace, `sweep.desktop`, `sweep.svg`), with automatic non-destructive first-run migration of `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/`.
