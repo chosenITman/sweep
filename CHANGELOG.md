@@ -2,6 +2,20 @@
 
 All notable changes to **Sweep** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Rename to Sweep & Automatic Legacy Migration:** Renamed from **Omalanscan** to **Sweep** (`sweep` binary, `sweep::` namespace, `sweep.desktop`, `sweep.svg`), with automatic non-destructive first-run migration of `favorites.json`, `known-hosts.json`, and `profiles.json` from `~/.local/share/omalanscan/` into `~/.local/share/sweep/`.
+- **Per-Network Baselines & Fresh Scan Controls:** Scoped `known-hosts.json` baselines by network identity (`gw:<gateway-MAC>|<subnet>`) with partial-range drift safety so switching sites or scanning a single IP never flags unrelated hosts as missing. Added **Fresh scan** and **Reset baseline** controls in **Modules (`M`)** and `--fresh` / `--reset-baseline` CLI flags.
+- **Opt-In Native Tailscale Tailnet Scanning (`src/tailscale.{h,cpp}`):** Queries `/run/tailscale/tailscaled.sock` (`/localapi/v0/status`) natively over `QLocalSocket` when explicitly requested via the **Tailscale** dropdown item, `tailscale`, `100.*`, or `100.64.0.0/10` — using an isolated `"tailscale"` baseline and excluding `tailscale*` interfaces from default LAN detection and client LAN audit context.
+- **Flexible Multi-Range & Wildcard Targeting (`src/range.{h,cpp}`):** Added `a.b.c.*` wildcard `/24` shorthand and comma, semicolon, or newline-separated multi-range target lists (`192.168.20.0/24, 10.10.0.10`).
+- **Local Settings Persistence (`~/.local/share/sweep/settings.json`):** Added atomic JSON object persistence (`loadJsonObjectFile` / `saveJsonObjectFile`) for the SIP ALG reflector host (now blank by default in clean installs) and optional PDF/Print report branding.
+- **Interactive Audit Findings Dialog:** Clicking **`N audit findings`** in the status bar now opens a dedicated **Audit Findings** modal showing `CRITICAL` / `WARNING` / `INFO` badges, finding details, click-to-jump-to-host row expansion, and a direct **Save as PDF…** button.
+- **Executive Document-Standard Audit Reports & Local Report Branding:** Upgraded `buildAuditReportHtml()` with an executive masthead, structured metadata bar, **1. Executive Summary** status callout + KPI strip, numbered sections, zebra-striped tables, and SHA-256 verification footer. Added optional local branding (`Company / Organization`, `Prepared by`, `Contact / Website`, `Footer / Confidentiality note`, plus session-only `Client / Site`) in the **Print & Brand Audit Report** dialog (`Ctrl+P`) and CLI (`--brand-company`, `--brand-client`, `--brand-prepared-by`, `--brand-contact`, `--brand-footer`, `--no-branding`).
+
+### Changed
+- **UI Polish:** Added theme-aware alternating device row shading (`altRowColor`) for dark and light Omarchy themes, widened the SIP reflector input field, added a Profiles dialog subtitle, and removed the redundant `+ Add` toolbar button.
+
 ## [1.0.0] — 2026-12-12
 
 First full production release of Sweep (formerly **Omalanscan**) — a 100% native C++17 / Qt 6 Quick LAN scanner, network diagnostics suite, full network audit engine, and headless CLI for Omarchy. Existing `~/.local/share/omalanscan/` user data (`favorites.json`, `known-hosts.json`, `profiles.json`) is migrated automatically into `~/.local/share/sweep/` on first run.

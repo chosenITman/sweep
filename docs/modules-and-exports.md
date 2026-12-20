@@ -37,7 +37,7 @@ Standard subnet sweeps only see routed LAN addresses and miss internal loopbacks
 
 1. **Native SNMP (`source: "snmp"`):** When SNMP credentials are configured, walks `IF-MIB` and `IP-ADDR-MIB`, filtering interfaces where `ifType == 24` (`softwareLoopback`), and joins bound IPv4 addresses and netmasks by `ifIndex`.
 2. **Local host inspection (`source: "local"`):** When a scanned target IP matches one of the scanning workstation's own addresses, inspects local loopback interfaces natively via `QNetworkInterface` (capturing both IPv4 and IPv6 addresses).
-3. **Optional non-interactive SSH fallback (`source: "ssh"`):** When enabled (`--loopback-ssh` or the **SSH fallback** toggle in **Modules**), runs key-based non-interactive SSH (`ssh -o BatchMode=yes`) to query `ip addr show` / `ifconfig` on hosts with SSH reachable. Supports Linux `lo`, BSD/macOS `lo0`, and router `Loopback0` output formats.
+3. **Optional non-interactive SSH fallback (`source: "ssh"`):** When enabled (`--loopback-ssh` or the **SSH fallback** toggle in **Modules**), runs key-based non-interactive SSH (`ssh -o BatchMode=yes`, 2.5 s timeout) to query `ip addr show` / `ifconfig` on hosts with TCP port 22 open. Supports Linux `lo`, BSD/macOS `lo0`, and router `Loopback0` output formats. *(Recommended only on networks you own/manage where your SSH key is authorized; leave off on client LANs to avoid failed SSH login log noise.)*
 4. **WMI parser helper (`source: "wmi"`):** Pure parser (`parseWmiLoopbackOutput`) for Windows `Win32_NetworkAdapterConfiguration` output.
 
 ### SNMP OIDs Used for Loopback Detection
@@ -101,7 +101,7 @@ Included automatically in Level 4 Full LAN Audit JSON reports:
 - Scanner hostname and OS version
 - Default IPv4 gateway and egress interface (parsed from `/proc/net/route`)
 - Configured DNS nameservers (parsed from `/etc/resolv.conf`)
-- All local network interfaces (`name`, `mac`, `ipv4`, `netmask`, `cidr`, `ipv6Addresses[]`, `mtu`, `isUp`, `isLoopback`)
+- All local network interfaces (`name`, `mac`, `ipv4`, `netmask`, `cidr`, `ipv6Addresses[]`, `mtu`, `isUp`, `isLoopback`) — Tailscale tunnel interfaces (`tailscale*`) are automatically excluded unless explicitly scanning Tailscale, keeping client LAN audit reports clean
 - Local kernel ARP cache entry count
 
 ---
@@ -110,10 +110,11 @@ Included automatically in Level 4 Full LAN Audit JSON reports:
 
 Router **SIP Application Layer Gateways (SIP ALG)** frequently break VoIP registration and cause one-way audio by silently rewriting SIP signaling headers in transit.
 
-1. Sweep crafts a synthetic UDP 5060 SIP `OPTIONS` request containing a private RFC 1918 IP inside the `Via`, `Contact`, and SDP `c=IN IP4` lines.
-2. It sends the packet to a remote UDP echo reflector (see [server/sip-reflector/README.md](../server/sip-reflector/README.md)).
-3. The reflector immediately bounces the exact raw UDP datagram back unchanged.
-4. Sweep compares the returned payload byte-for-byte against the sent payload:
+1. Enter your reflector IP or hostname in the **SIP reflector host/IP (UDP 5060)** field (blank by default; saved automatically to local `~/.local/share/sweep/settings.json` once set).
+2. Sweep crafts a synthetic UDP 5060 SIP `OPTIONS` request containing a private RFC 1918 IP inside the `Via`, `Contact`, and SDP `c=IN IP4` lines.
+3. It sends the packet to the remote UDP echo reflector (see [server/sip-reflector/README.md](../server/sip-reflector/README.md)).
+4. The reflector immediately bounces the exact raw UDP datagram back unchanged.
+5. Sweep compares the returned payload byte-for-byte against the sent payload:
    - **`SIP ALG: OFF`** — Returned payload matches verbatim (clean UDP 5060 passthrough).
    - **`SIP ALG: ON`** — An inline NAT/firewall modified SIP/SDP headers in transit.
    - **`SIP ALG: TIMEOUT`** — No reply received within the timeout window (UDP 5060 blocked or reflector unreachable).
@@ -346,8 +347,28 @@ When `--json` is combined with lower `--level` values (`summary`, `standard`, `d
 | **IPv4 Routing Table** | `RFC1213-MIB::ipRouteDest` / `Metric1` / `NextHop` / `Mask` | `1.3.6.1.2.1.4.21.1.{1,3,7,11}` |
 | **Cisco CDP Neighbors** | `CISCO-CDP-MIB::cdpCacheDeviceId` / `DevicePort` / `Platform` | `1.3.6.1.4.1.9.9.23.1.2.1.1.{6,7,8}` |
 
-### Printable PDF & CUPS Printer Output
-- **HTML Audit Renderer (`buildAuditReportHtml`):** Generates a light, high-contrast landscape executive report containing KPI summary boxes, LAN Context & Infrastructure Health, prioritized Audit Findings, Host Inventory & Security Posture, Wave 2 VLAN/Route/CDP tables, and the report SHA-256 footer.
-- **PDF Export (`exportAuditPdfToFile`):** Uses `QPdfWriter` + `QTextDocument::print()` into an in-memory buffer committed atomically via `QSaveFile`. Works both in the GUI (`Export ▾` → `5. Audit Report (.pdf)` / `Ctrl+Shift+P`) and headlessly over SSH/cron (`sweep scan --audit --pdf audit.pdf`).
-- **Direct Printing (`printAuditToPrinter`):** Discovers local CUPS printers via `QPrinterInfo::availablePrinterNames()` and prints via `QPrinter` (`HighResolution`) from the GUI Print dialog (`Ctrl+P`) or CLI (`--print` / `--printer <name>`).
+### Interactive Audit Findings Dialog
+- Whenever a scan produces one or more findings, the bottom status bar shows a clickable **`N audit findings`** indicator.
+- Clicking it opens the **Audit Findings** popup listing every finding sorted by severity (`CRITICAL`, `WARNING`, `INFO`) with full details and host IP.
+- Clicking any host finding closes the dialog, scrolls to that device in the main table, and expands its detail drawer. A **Save as PDF…** button is also available directly from the dialog.
+
+### Printable PDF, Executive Document Styling, Optional Local Branding & CUPS Output
+- **HTML Audit Renderer (`buildAuditReportHtml`):** Generates a light, high-contrast landscape executive document featuring a branded or neutral masthead, metadata bar, **1. Executive Summary** status callout and KPI strip, LAN Context & Infrastructure Health, prioritized Audit Findings, zebra-striped Host Inventory & Security Posture table, Wave 2 VLAN/Route/CDP appendix, and the report SHA-256 verification footer.
+- **Optional Local Report Branding (`ReportBranding`):**
+  - Open **Export ▾ → Print Audit Report…** (`Ctrl+P`) to fill in optional `Company / Organization`, `Prepared by`, `Contact / Website`, and `Footer / Confidentiality note`. These persist locally in `~/.local/share/sweep/settings.json` (never committed to Git) and are automatically applied to subsequent GUI and CLI PDF/Print reports.
+  - `Client / Site` is intentionally session-only so one client's name never carries over to another client's audit report.
+  - On the CLI, override any field with `--brand-company`, `--brand-client`, `--brand-prepared-by`, `--brand-contact`, `--brand-footer`, or omit saved local branding with `--no-branding`.
+- **PDF Export (`exportAuditPdfToFile`):** Uses `QPdfWriter` + `QTextDocument::print()` into an in-memory buffer committed atomically via `QSaveFile`. Works both in the GUI (`Export ▾` → `5. Audit Report (.pdf)` / `Ctrl+Shift+P`, or from **Print & Brand Audit Report** / **Audit Findings**) and headlessly over SSH/cron (`sweep scan --audit --pdf audit.pdf`).
+- **Direct Printing (`printAuditToPrinter`):** Discovers local CUPS printers via `QPrinterInfo::availablePrinterNames()` and prints via `QPrinter` (`HighResolution`) from the GUI **Print & Brand Audit Report** dialog (`Ctrl+P`) or CLI (`--print` / `--printer <name>`).
+
+---
+
+## 8. Opt-In Tailscale Tailnet Scanning (`src/tailscale.{h,cpp}`)
+
+Tailscale runs on `100.64.0.0/10` (CGNAT) and is often active on an engineer's workstation even while auditing a client's physical LAN. Sweep enforces strict isolation by default:
+
+- **Never auto-scanned:** `detectLocalSubnets()` excludes `tailscale*` interfaces from default LAN detection, and `collectLanContext()` omits Tailscale NICs from client LAN audit reports unless Tailscale is explicitly scanned.
+- **Explicit opt-in only:** Choose **Tailscale** from the subnet dropdown (shown only when `/run/tailscale/tailscaled.sock` exists) or enter `tailscale`, `100.*`, or `100.64.0.0/10` in the target box or CLI (`sweep scan tailscale`).
+- **Native LocalAPI discovery:** Queries `/localapi/v0/status` directly over `/run/tailscale/tailscaled.sock` via `QLocalSocket` (no `tailscale` CLI subprocess) to scan only your real tailnet peers rather than sweeping millions of CGNAT addresses.
+- **Isolated baseline:** Pure Tailscale scans store their drift baseline under the dedicated `"tailscale"` network key in `known-hosts.json`, separate from all physical LAN sites.
 

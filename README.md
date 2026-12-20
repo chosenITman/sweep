@@ -22,7 +22,7 @@ Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick i
 | **SIP ALG Detector** | Built-in UDP 5060 SIP `OPTIONS` + SDP probe with an included zero-dependency reflector daemon (`server/sip-reflector/`) to verify whether NAT routers rewrite SIP headers |
 | **Wave 1 Audit (Security & Drift)** | Native TLS certificate audit (CN/SANs, expiry, self-signed, legacy TLS), SSH/FTP/SMTP banners, SMB2 dialect & signing check, UDP DNS/NTP discovery, Netlink IPv6 neighbors, baseline drift, and prioritized risk `findings[]` |
 | **Wave 2 Audit (Infrastructure)** | Gateway & DNS resolver health/latency, RFC 2131 Rogue DHCP server probe, plus SNMP switch CAM port-to-MAC mapping (`BRIDGE-MIB`/`Q-BRIDGE-MIB`), VLAN tables, IPv4 routing tables, and Cisco CDP neighbors |
-| **Export, PDF & Direct Print** | Progressive `Export ▾` menu & CLI: Levels 1–4 (`.csv` / Schema v2 `.json` with SHA-256 provenance), **`5. Audit Report (.pdf)`**, and **`Print Audit Report…`** to any CUPS printer |
+| **Export, PDF & Direct Print** | Progressive `Export ▾` menu & CLI: Levels 1–4 (`.csv` / Schema v2 `.json` with SHA-256 provenance), **`5. Audit Report (.pdf)`**, and **`Print Audit Report…`** to any CUPS printer with executive document styling and optional local report branding |
 | **Desktop & Headless CLI** | Keyboard-driven Omarchy Material UI + full zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`) for SSH sessions, cron jobs, scripts, and AI agents |
 
 ---
@@ -48,7 +48,7 @@ Flags multiple MAC addresses claiming the same IPv4 address with colliding MACs,
 Standard LAN sweeps cannot see internal host loopbacks (`127.0.0.0/8`, `lo`, `lo0`, `Loopback0`, router `/32` management loopbacks). Sweep queries hosts directly (`LO` badge + full breakdown in the expanded drawer):
 - **Native SNMPv2c & SNMPv3 client:** Walks `IF-MIB` (`1.3.6.1.2.1.2.2`, filtering `ifType == 24` `softwareLoopback`) and `IP-ADDR-MIB` (`1.3.6.1.2.1.4.20`) to extract interface name (`ifDescr`), operational status (`ifOperStatus`), and bound IPs/netmasks. Supports SNMPv2c communities and SNMPv3 USM discovery + `noAuthNoPriv` / `authNoPriv` (`MD5`, `SHA`, `SHA256`).
 - **Local host inspection:** Automatically inspects the scanning machine's own loopback interfaces via `QNetworkInterface`.
-- **Optional non-interactive SSH fallback:** Queries remote Linux/BSD/network hosts via key-based SSH (`BatchMode=yes`, `ip addr show` / `ifconfig`) when SNMP is unavailable.
+- **Optional non-interactive SSH fallback:** Queries remote Linux/BSD/network hosts via key-based SSH (`BatchMode=yes`, `ip addr show` / `ifconfig`) when SNMP is unavailable. *(Leave off on untrusted/client networks — enable only on hosts you manage where your SSH key is authorized.)*
 
 ### 4. Hardware, Interface & LLDP Topology Inventory
 When SNMP credentials are configured and Inventory is enabled, Sweep enriches every SNMP-capable switch, router, NAS, hypervisor, or server:
@@ -71,15 +71,17 @@ Enable deep security and infrastructure auditing per scan in the **Modules** dia
 
 ### 6. SIP ALG Detector & Reflector Daemon
 Test whether your gateway/router has a broken **SIP ALG** rewriting VoIP packets:
-- Enter a reflector IP or hostname in the SIP ALG bar and click **Check SIP ALG**.
+- Enter your reflector IP or hostname in the **SIP reflector host/IP (UDP 5060)** bar (blank by default out of the box; remembered locally in `~/.local/share/sweep/settings.json` once entered) and click **Check SIP ALG**.
 - Sends a synthetic UDP 5060 SIP `OPTIONS` + SDP payload and compares the echoed bytes to report **`SIP ALG: OFF`** (clean passthrough), **`SIP ALG: ON`** (payload rewritten), or **`SIP ALG: TIMEOUT`**.
 - Includes a ready-to-deploy zero-dependency Python 3 reflector + systemd unit in [server/sip-reflector/](server/sip-reflector/README.md).
 
 ### 7. Desktop Workflow, Favorites, Profiles & Live Filtering
+- **Readable alternating device rows:** Subtle theme-aware alternating row tint adapts automatically to both dark and light Omarchy themes.
+- **Interactive Audit Findings dialog:** Clicking **`N audit findings`** in the bottom status bar opens the prioritized **Audit Findings** popup with `CRITICAL` / `WARNING` / `INFO` badges, click-to-jump-to-host expansion, and a direct **Save as PDF…** button.
 - **Persistent Favorites (`S` / `F`):** Pin important devices (`~/.local/share/sweep/favorites.json`, IPv4-keyed for multi-IP/VIP hosts). Favorites remain visible as `Offline` when powered down so **Wake-on-LAN** (`W`) works anytime.
-- **New Device History (`NEW` badge):** Tracks known hosts (`~/.local/share/sweep/known-hosts.json`) and badges newly joined devices automatically.
+- **Per-Network Baseline History (`NEW` badge):** Tracks known hosts (`~/.local/share/sweep/known-hosts.json`) scoped per network (gateway MAC + subnet) so moving between client sites never triggers false drift alerts, while badging newly joined devices automatically.
 - **Custom Ports & Scan Profiles (`P`):** Save named target ranges and custom TCP port lists (e.g., `80, 443, 22, Proxmox:8006, Forgejo:3000`) to `~/.local/share/sweep/profiles.json`.
-- **Scan Modules & SNMP Dialog (`M`):** Configure Duplicate IP, Loopback, Inventory, SSH fallback, and SNMPv2c/v3 settings with inline contextual help captions under every option.
+- **Scan Modules & SNMP Dialog (`M`):** Configure Duplicate IP, Loopback, Inventory, SSH fallback, Wave 1/2 Audits, Fresh scan / Reset baseline, and SNMPv2c/v3 settings with inline contextual help captions under every option.
 - **One-click host actions:** Open HTTP/HTTPS/IPP (including custom web ports) in your browser, launch SSH in your terminal, open RDP in Remmina, mount SMB shares in your file manager, copy IP/MAC, or send a 102-byte Wake-on-LAN magic packet.
 - **Rich live filter (`/`):** Filter instantaneously by IP, hostname, MAC, vendor, workgroup, service, hardware/OS, model/serial, location, LLDP neighbor, TLS/SMB/IPv6/switch port, or special keywords: `new`, `duplicate` / `dup` / `conflict`, `loopback` / `lo`, and `audit` / `risk` / `warning`.
 
@@ -95,10 +97,12 @@ Both the desktop **`Export ▾`** dropdown menu and the headless CLI (`--level`,
 | **2** | `2. Standard Scan (.csv)` | `--csv --level standard` | 11-col CSV | Level 1 + `Workgroup`, `New`, `Favorite`, `Services`, `ServiceDetails` |
 | **3** | `3. Network Diagnostics (.csv)` | `--csv --level diagnostics` | 15-col CSV | Level 2 + `DuplicateIP`, `DuplicateMethod`, `DuplicateTimestamp`, `Loopbacks` |
 | **4** | `4. Full LAN Audit (.json)` | `--json --level full` | Schema v2 JSON (or 25-col CSV) | Level 3 + Hardware/OS, Interfaces, LLDP, Wave 1/2 Audit (`findings[]`, `drift`, `provenance`, `tlsCertificates`, `smb`, `ipv6Neighbors`, `infrastructureHealth`, `switchCam`, `vlans`, `routes`, `cdpNeighbors`, `reportSha256`), LAN context & SIP ALG |
-| **5** | `5. Audit Report (.pdf)` | `--pdf <file.pdf>` | Landscape PDF | Print-formatted executive network audit report (KPI summary, LAN health, prioritized findings, host security table, Wave 2 switch/router appendix, SHA-256 footer) |
-| **Print** | `Print Audit Report…` | `--print` / `--printer <name>` | Direct CUPS Print | Opens the native Print dialog to send the formatted executive audit directly to any CUPS printer or save as PDF |
+| **5** | `5. Audit Report (.pdf)` | `--pdf <file.pdf>` | Landscape PDF | Executive document-standard audit report (masthead, metadata bar, Executive Summary callout, KPI strip, LAN health, prioritized findings, zebra-striped host security table, Wave 2 switch/router appendix, SHA-256 footer) |
+| **Print** | `Print Audit Report…` | `--print` / `--printer <name>` | Direct CUPS Print | Opens the **Print & Brand Audit Report** dialog to configure optional local Report Branding + per-report Client/Site name and print to any CUPS printer or save as PDF |
 
-Keyboard shortcuts `Ctrl+E` (25-column full CSV), `Ctrl+J` (Level 4 full JSON), `Ctrl+Shift+P` (Audit PDF), and `Ctrl+P` (Print Audit dialog) write files atomically via `QSaveFile`.
+**Optional Local Report Branding:** Open **Export ▾ → Print Audit Report…** (`Ctrl+P`) to optionally enter `Company / Organization`, `Prepared by`, `Contact / Website`, and `Footer / Confidentiality note`. These persist locally in `~/.local/share/sweep/settings.json` and are automatically applied to all future GUI and CLI PDF/Print reports (unless overridden or skipped via `--no-branding`). `Client / Site` is intentionally kept session-only so one client's name never leaks onto another client's audit. Leave branding blank for neutral Sweep headers.
+
+Keyboard shortcuts `Ctrl+E` (25-column full CSV), `Ctrl+J` (Level 4 full JSON), `Ctrl+Shift+P` (Audit PDF), and `Ctrl+P` (Print & Brand Audit dialog) write files atomically via `QSaveFile`.
 
 For full column definitions, JSON Schema v2 structure, and SNMP OID tables, see [docs/modules-and-exports.md](docs/modules-and-exports.md).
 
@@ -192,6 +196,12 @@ sweep scan 192.168.1.0/24 \
 
 # Print a Wave 1 + Wave 2 audit directly to your default CUPS printer
 sweep scan 192.168.1.0/24 --audit --print
+
+# Export an executive PDF tagged for a specific client (uses saved local company branding)
+sweep scan 192.168.1.0/24 --audit --brand-client "Acme Corp — HQ" --pdf acme-audit.pdf
+
+# Export a neutral unbranded PDF (ignores local saved branding)
+sweep scan 192.168.1.0/24 --audit --no-branding --pdf neutral-audit.pdf
 
 # Loopback discovery via key-based SSH fallback on a homelab subnet
 sweep scan --profile Homelab --loopback-ssh --ssh-user admin --json

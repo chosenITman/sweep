@@ -36,7 +36,7 @@ Confirm the daemon is listening and echoing UDP packets:
 ss -ulnp | grep 5060
 ```
 
-Then enter your reflector's public IP or hostname in Sweep's **SIP reflector IP** field and click **Check SIP ALG**:
+Then enter your reflector's public IP or hostname in Sweep's **SIP reflector host/IP (UDP 5060)** field (saved locally in `~/.local/share/sweep/settings.json` for future runs) and click **Check SIP ALG**:
 - **`SIP ALG: OFF`** — Payload returned byte-for-byte unchanged.
 - **`SIP ALG: ON`** — An inline router/firewall rewrote SIP or SDP headers.
 - **`SIP ALG: TIMEOUT`** — UDP 5060 was blocked or the reflector is unreachable.
