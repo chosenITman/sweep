@@ -899,9 +899,7 @@ void Backend::setSipReflectorHost(const QString &host) {
     }
     m_sipReflectorHost = host;
     emit sipReflectorHostChanged();
-    if (!m_sipReflectorHost.trimmed().isEmpty()) {
-        saveLocalSettings();
-    }
+    saveLocalSettings();
 }
 
 void Backend::checkSipAlg(const QString &reflectorHost) {

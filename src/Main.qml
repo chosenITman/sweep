@@ -535,11 +535,11 @@ ApplicationWindow {
                     id: sipReflectorField
                     objectName: "sipReflectorField"
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 110
-                    Layout.preferredWidth: 210
-                    Layout.maximumWidth: 210
+                    Layout.minimumWidth: 140
+                    Layout.preferredWidth: 260
+                    Layout.maximumWidth: 280
                     text: backend.sipReflectorHost
-                    placeholderText: qsTr("SIP reflector IP (UDP 5060)")
+                    placeholderText: qsTr("SIP reflector host/IP (UDP 5060)")
                     selectByMouse: true
                     onTextEdited: backend.sipReflectorHost = text
                     onAccepted: {

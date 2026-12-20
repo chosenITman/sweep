@@ -220,7 +220,7 @@ private:
     QString m_lastError;
     QString m_noticeKind;
     QString m_noticeArg;
-    QString m_sipReflectorHost = QStringLiteral("203.0.113.10");
+    QString m_sipReflectorHost;
     QString m_sipAlgState;
     QString m_settingsPath;
     QStringList m_availablePrinters;

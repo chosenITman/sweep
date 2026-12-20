@@ -92,7 +92,7 @@
   "Removed %1 from favorites": "Fjernede %1 fra favoritter",
   "Reset baseline": "Nulstil baseline",
   "Reset defaults": "Nulstil standard",
-  "SIP reflector IP (UDP 5060)": "SIP-reflektor-IP (UDP 5060)",
+  "SIP reflector host/IP (UDP 5060)": "SIP-reflektor vært/IP (UDP 5060)",
   "SMB: %1": "SMB: %1",
   "SNMP Credentials (Optional)": "SNMP-legitimationsoplysninger (valgfrit)",
   "SNMP disabled": "SNMP deaktiveret",

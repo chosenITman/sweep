@@ -92,7 +92,7 @@
   "Removed %1 from favorites": "Removed %1 from favorites",
   "Reset baseline": "Reset baseline",
   "Reset defaults": "Reset defaults",
-  "SIP reflector IP (UDP 5060)": "SIP reflector IP (UDP 5060)",
+  "SIP reflector host/IP (UDP 5060)": "SIP reflector host/IP (UDP 5060)",
   "SMB: %1": "SMB: %1",
   "SNMP Credentials (Optional)": "SNMP Credentials (Optional)",
   "SNMP disabled": "SNMP disabled",
