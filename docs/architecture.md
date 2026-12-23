@@ -114,7 +114,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 
 ## Build, Installation & Distribution
 
-- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link `sweep` with `-Wl,--gc-sections -s` (zero warnings under `-Wall -Wextra`).
+- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link `sweep` with `-Wl,--gc-sections` (zero warnings under `-Wall -Wextra`, leaving binary stripping to `makepkg`).
 - **Local source install:** `bin/build && bin/test && cmake --install build --prefix ~/.local` installs:
   - `~/.local/bin/sweep`
   - `~/.local/share/applications/sweep.desktop`

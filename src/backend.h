@@ -235,7 +235,11 @@ private:
     bool writeAtomicTextFile(const QString &filePath, const QByteArray &bytes);
 
     bool m_scanning = false;
+    bool m_pendingStart = false;
     quint64 m_scanGeneration = 0;
+    quint64 m_pendingGeneration = 0;
+    QVector<quint32> m_pendingTargets;
+    sweep::ScanConfig m_pendingConfig;
     int m_scannedCount = 0;
     int m_totalCount = 0;
     QString m_targetRange;

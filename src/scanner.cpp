@@ -64,6 +64,8 @@ bool probeIcmp(quint32 ipv4HostOrder, int timeoutMs, int *latencyMs, bool *suppo
     const quint16 seq = static_cast<quint16>(ipv4HostOrder & 0xFFFFU);
     packet[0] = 8; // ICMP_ECHO
     packet[1] = 0;
+    packet[4] = 0x53; // 'S'
+    packet[5] = 0x57; // 'W'
     packet[6] = static_cast<unsigned char>((seq >> 8) & 0xFFU);
     packet[7] = static_cast<unsigned char>(seq & 0xFFU);
     std::memcpy(packet + 8, "SWEEPPNG", 8);
@@ -99,7 +101,12 @@ bool probeIcmp(quint32 ipv4HostOrder, int timeoutMs, int *latencyMs, bool *suppo
                                      reinterpret_cast<sockaddr *>(&from), &fromLen);
     ::close(fd);
 
-    if (recvd < 8 || from.sin_addr.s_addr != addr.sin_addr.s_addr || reply[0] != 0) {
+    if (recvd < 8 || from.sin_addr.s_addr != addr.sin_addr.s_addr
+        || reply[0] != 0 || reply[1] != 0) {
+        return false;
+    }
+    const quint16 replySeq = static_cast<quint16>((static_cast<quint16>(reply[6]) << 8) | reply[7]);
+    if (replySeq != seq) {
         return false;
     }
 
@@ -519,12 +526,11 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config, quint64 gener
         return;
     }
 
-    // Load the 6 MB system OUI database on the worker thread so the first Scan never
+    // Load the 6 MB system OUI database once on the worker thread so the first Scan never
     // stalls the Qt GUI thread.
-    if (!m_ouiLoaded) {
+    std::call_once(m_ouiOnce, [this]() {
         m_oui.loadSystemDefault();
-        m_ouiLoaded = true;
-    }
+    });
 
     QSet<quint32> targetSet;
     targetSet.reserve(total);

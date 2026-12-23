@@ -25,7 +25,7 @@ target_compile_options(sweep_core PUBLIC -Wall -Wextra
 add_executable(sweep src/main.cpp src/resources.qrc)
 target_link_libraries(sweep PRIVATE sweep_core)
 target_link_options(sweep PRIVATE
-  $<$<CONFIG:Release>:-Wl,--gc-sections -s>)
+  $<$<CONFIG:Release>:-Wl,--gc-sections>)
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()

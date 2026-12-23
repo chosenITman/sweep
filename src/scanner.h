@@ -90,7 +90,7 @@ private:
     void runScan(QVector<quint32> targets, ScanConfig config, quint64 generation);
 
     OuiDatabase m_oui;
-    bool m_ouiLoaded = false;
+    std::once_flag m_ouiOnce;
     std::atomic<bool> m_running {false};
     std::atomic<bool> m_cancel {false};
     std::atomic<bool> m_lastActiveArpAvailable {false};

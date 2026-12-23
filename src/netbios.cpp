@@ -21,10 +21,15 @@ quint16 readU16Be(const QByteArray &data, qsizetype offset) {
     return static_cast<quint16>((hi << 8) | lo);
 }
 
-// Advances offset past an RFC 1002 / DNS encoded name (handles compression pointers).
+// Advances offset past an RFC 1002 / DNS encoded name (handles compression pointers
+// and enforces the RFC 1002/1035 255-byte wire-length limit).
 bool skipEncodedName(const QByteArray &packet, qsizetype *offset) {
-    qsizetype pos = *offset;
+    const qsizetype start = *offset;
+    qsizetype pos = start;
     while (pos < packet.size()) {
+        if (pos - start > 255) {
+            return false;
+        }
         const auto len = static_cast<unsigned char>(packet.at(pos));
         if (len == 0) {
             *offset = pos + 1;
@@ -36,6 +41,9 @@ bool skipEncodedName(const QByteArray &packet, qsizetype *offset) {
             }
             *offset = pos + 2;
             return true;
+        }
+        if ((len & 0xC0U) != 0U || pos + 1 + len > packet.size()) {
+            return false;
         }
         pos += 1 + len;
     }
@@ -116,10 +124,11 @@ bool parseNetBiosStatusResponse(const QByteArray &packet, quint16 expectedTransa
     const qsizetype rdataEnd = std::min(packet.size(), rdataStart + static_cast<qsizetype>(rdLength));
 
     const auto numNames = static_cast<unsigned char>(packet.at(pos));
+    const int cappedNames = std::min<int>(numNames, 64);
     pos += 1;
 
     NetBiosInfo info;
-    for (int i = 0; i < numNames; ++i) {
+    for (int i = 0; i < cappedNames; ++i) {
         if (pos + 18 > rdataEnd) {
             break;
         }

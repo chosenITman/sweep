@@ -95,6 +95,17 @@ Backend::Backend(sweep::FilePicker *filePicker,
             Qt::QueuedConnection);
     connect(&m_scanner, &sweep::Scanner::finished, this,
             [this](bool cancelled, quint64 generation) {
+                if (m_pendingStart && generation != m_pendingGeneration) {
+                    m_pendingStart = false;
+                    const QVector<quint32> targets = std::move(m_pendingTargets);
+                    const sweep::ScanConfig cfg = std::move(m_pendingConfig);
+                    const quint64 gen = m_pendingGeneration;
+                    m_pendingTargets.clear();
+                    if (m_scanning && gen == m_scanGeneration) {
+                        m_scanner.start(targets, cfg, gen);
+                    }
+                    return;
+                }
                 if (generation != m_scanGeneration) {
                     return;
                 }
@@ -592,13 +603,26 @@ void Backend::startScan() {
 
     sweep::ScanConfig effectiveConfig = m_scanConfig;
     effectiveConfig.customServicePorts = parsedPorts.ports;
+    if (m_scanner.isRunning()) {
+        // Queue launch until the cancelling coordinator finishes so the GUI thread never blocks on join().
+        m_pendingStart = true;
+        m_pendingTargets = parsed.hosts;
+        m_pendingConfig = effectiveConfig;
+        m_pendingGeneration = generation;
+        m_scanner.requestStop();
+        return;
+    }
+    m_pendingStart = false;
+    m_pendingTargets.clear();
     m_scanner.start(parsed.hosts, effectiveConfig, generation);
 }
 
 void Backend::stopScan() {
-    if (!m_scanning && !m_scanner.isRunning()) {
+    if (!m_scanning && !m_scanner.isRunning() && !m_pendingStart) {
         return;
     }
+    m_pendingStart = false;
+    m_pendingTargets.clear();
     ++m_scanGeneration;
     m_findingsDebounce.stop();
     m_scanner.requestStop();

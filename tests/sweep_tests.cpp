@@ -2269,6 +2269,35 @@ private slots:
         qsizetype dnsOff = 0;
         QString dnsOut;
         QVERIFY(!decodeDnsName(longDns, &dnsOff, &dnsOut));
+
+        // 11. NetBIOS overlong (>255B) and reserved-bit labels must be rejected cleanly.
+        NetBiosInfo nbOut;
+        QByteArray badNb(12, '\x00');
+        badNb[0] = 0x12; badNb[1] = 0x34; // txid
+        badNb[2] = static_cast<char>(0x84); // response
+        badNb[7] = 1; // ANCOUNT=1
+        badNb.append(static_cast<char>(0x40)); // reserved label bits (invalid)
+        badNb.append(QByteArray(20, 'A'));
+        QVERIFY(!parseNetBiosStatusResponse(badNb, 0x1234, &nbOut));
+
+        QByteArray longNb(12, '\x00');
+        longNb[0] = 0x12; longNb[1] = 0x34;
+        longNb[2] = static_cast<char>(0x84);
+        longNb[7] = 1;
+        for (int i = 0; i < 6; ++i) {
+            longNb.append(char(50));
+            longNb.append(QByteArray(50, 'A'));
+        }
+        longNb.append(char(0));
+        QVERIFY(!parseNetBiosStatusResponse(longNb, 0x1234, &nbOut));
+
+        // 12. Rapid Stop -> immediate Scan queues cleanly without blocking GUI or corrupting state.
+        backend.setTargetRange("127.0.0.1/32");
+        backend.startScan();
+        backend.stopScan();
+        backend.startScan();
+        QVERIFY(backend.scanning());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.scanning(), 5000);
     }
 };
 
