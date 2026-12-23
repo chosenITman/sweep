@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 
 namespace sweep {
@@ -46,39 +47,28 @@ QByteArray encodeTlv(quint8 tag, const QByteArray &value) {
 }
 
 QByteArray encodeBerInt(qint64 value) {
-    QByteArray bytes;
-    if (value == 0) {
-        bytes.append('\x00');
-        return encodeTlv(kTagInteger, bytes);
+    // Minimal two's-complement big-endian representation per X.690 §8.3.2.
+    const quint64 uval = static_cast<quint64>(value);
+    quint8 raw[8];
+    for (int i = 0; i < 8; ++i) {
+        raw[i] = static_cast<quint8>((uval >> ((7 - i) * 8)) & 0xFFU);
     }
 
-    // Minimal two's-complement big-endian representation per X.690.
-    quint64 uval = static_cast<quint64>(value);
-    char tmp[8];
-    int len = 0;
-    if (value > 0) {
-        while (uval > 0) {
-            tmp[len++] = static_cast<char>(uval & 0xFFU);
-            uval >>= 8;
-        }
-        if (static_cast<quint8>(tmp[len - 1]) & 0x80U) {
-            tmp[len++] = 0x00;
-        }
-    } else {
-        while (len < 8) {
-            tmp[len++] = static_cast<char>(uval & 0xFFU);
-            const bool signBitSet = (static_cast<quint8>(tmp[len - 1]) & 0x80U) != 0;
-            uval >>= 8;
-            if ((uval == 0 && signBitSet) || (uval == ~quint64(0) && signBitSet)) {
-                break;
-            }
-            if (value >= -128 && len == 1) {
-                break;
-            }
+    int start = 0;
+    while (start < 7) {
+        if (raw[start] == 0x00U && (raw[start + 1] & 0x80U) == 0U) {
+            ++start;
+        } else if (raw[start] == 0xFFU && (raw[start + 1] & 0x80U) != 0U) {
+            ++start;
+        } else {
+            break;
         }
     }
-    for (int i = len - 1; i >= 0; --i) {
-        bytes.append(tmp[i]);
+
+    QByteArray bytes;
+    bytes.reserve(8 - start);
+    for (int i = start; i < 8; ++i) {
+        bytes.append(static_cast<char>(raw[i]));
     }
     return encodeTlv(kTagInteger, bytes);
 }
@@ -106,17 +96,22 @@ bool decodeBerTlv(const QByteArray &data, qsizetype &pos, quint8 *tagOut, QByteA
 }
 
 bool decodeBerInt(const QByteArray &bytes, bool isSigned, qint64 *out) {
-    if (bytes.isEmpty() || bytes.size() > 9) {
+    if (bytes.isEmpty()) {
         return false;
     }
-    qint64 val = 0;
-    if (isSigned && (static_cast<quint8>(bytes.at(0)) & 0x80U)) {
-        val = -1;
+    const bool validLen = (bytes.size() <= 8)
+        || (!isSigned && bytes.size() == 9 && static_cast<unsigned char>(bytes.at(0)) == 0);
+    if (!validLen) {
+        return false;
+    }
+    quint64 uval = 0;
+    if (isSigned && (static_cast<quint8>(bytes.at(0)) & 0x80U) != 0U) {
+        uval = ~quint64(0);
     }
     for (qsizetype i = 0; i < bytes.size(); ++i) {
-        val = (val << 8) | static_cast<quint8>(bytes.at(i));
+        uval = (uval << 8) | static_cast<quint8>(bytes.at(i));
     }
-    *out = val;
+    *out = static_cast<qint64>(uval);
     return true;
 }
 
@@ -266,25 +261,40 @@ bool udpExchange(int fd,
                  const sockaddr_in &dest,
                  const QByteArray &request,
                  int timeoutMs,
-                 QByteArray *replyOut,
+                 qint32 expectedReqId,
+                 bool allowZeroReportReqId,
+                 SnmpResponse *respOut,
                  const std::atomic<bool> *cancel) {
-    const ssize_t sent = ::sendto(fd,
-                                  request.constData(),
-                                  static_cast<size_t>(request.size()),
-                                  0,
-                                  reinterpret_cast<const sockaddr *>(&dest),
-                                  sizeof(dest));
+    ssize_t sent = -1;
+    do {
+        sent = ::sendto(fd,
+                        request.constData(),
+                        static_cast<size_t>(request.size()),
+                        0,
+                        reinterpret_cast<const sockaddr *>(&dest),
+                        sizeof(dest));
+    } while (sent < 0 && errno == EINTR);
     if (sent != request.size()) {
         return false;
     }
 
-    int remaining = std::max(50, timeoutMs);
-    while (remaining > 0 && (!cancel || !cancel->load())) {
+    using SteadyClock = std::chrono::steady_clock;
+    const auto deadline = SteadyClock::now() + std::chrono::milliseconds(std::max(50, timeoutMs));
+    while (!cancel || !cancel->load()) {
+        const auto now = SteadyClock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
         pollfd pfd {};
         pfd.fd = fd;
         pfd.events = POLLIN;
-        const int slice = std::min(remaining, 100);
-        const int ready = ::poll(&pfd, 1, slice);
+        const int ready = ::poll(&pfd, 1, std::min(remaining, 100));
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
@@ -292,22 +302,124 @@ bool udpExchange(int fd,
             return false;
         }
         if (ready == 0) {
-            remaining -= slice;
             continue;
         }
-        if (pfd.revents & POLLIN) {
-            char buf[8192];
-            sockaddr_in from {};
-            socklen_t fromLen = sizeof(from);
-            const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0,
-                                         reinterpret_cast<sockaddr *>(&from), &fromLen);
-            if (n > 0 && from.sin_addr.s_addr == dest.sin_addr.s_addr) {
-                *replyOut = QByteArray(buf, static_cast<qsizetype>(n));
-                return true;
-            }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            return false;
         }
+        if ((pfd.revents & POLLIN) == 0) {
+            continue;
+        }
+
+        char buf[8192];
+        sockaddr_in from {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0,
+                                     reinterpret_cast<sockaddr *>(&from), &fromLen);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            return false;
+        }
+        if (n == 0) {
+            continue;
+        }
+        if (fromLen < static_cast<socklen_t>(sizeof(from))
+            || from.sin_family != AF_INET
+            || from.sin_addr.s_addr != dest.sin_addr.s_addr
+            || from.sin_port != dest.sin_port) {
+            continue;
+        }
+
+        const SnmpResponse parsed = parseSnmpResponse(QByteArray(buf, static_cast<qsizetype>(n)));
+        if (!parsed.ok) {
+            continue;
+        }
+        const bool reqIdMatches = (parsed.requestId == expectedReqId)
+            || (allowZeroReportReqId && parsed.pduTag == kPduReport && parsed.requestId == 0);
+        if (!reqIdMatches) {
+            continue;
+        }
+
+        if (respOut) {
+            *respOut = parsed;
+        }
+        return true;
     }
     return false;
+}
+
+QByteArray buildSnmpV3RequestWithKey(quint8 pduTag,
+                                     qint32 msgId,
+                                     qint32 requestId,
+                                     const QByteArray &engineId,
+                                     qint32 engineBoots,
+                                     qint32 engineTime,
+                                     const SnmpCredentials &creds,
+                                     const QVector<QString> &oids,
+                                     const QByteArray *precomputedKey) {
+    QCryptographicHash::Algorithm algo = QCryptographicHash::Sha1;
+    int macLen = 0;
+    const bool useAuth = !engineId.isEmpty() && !creds.username.isEmpty()
+        && !creds.authPassphrase.isEmpty()
+        && authAlgorithmInfo(creds.authProtocol, &algo, &macLen);
+
+    // msgFlags: bit 0 = authFlag, bit 2 = reportableFlag.
+    const quint8 flags = static_cast<quint8>((useAuth ? 0x01U : 0x00U) | 0x04U);
+    QByteArray globalData;
+    globalData.append(encodeBerInt(msgId));
+    globalData.append(encodeBerInt(65507)); // msgMaxSize
+    globalData.append(encodeTlv(kTagOctetString, QByteArray(1, static_cast<char>(flags))));
+    globalData.append(encodeBerInt(3)); // USM security model = 3
+    const QByteArray headerSeq = encodeTlv(kTagSequence, globalData);
+
+    const QByteArray zeroAuthPlaceholder = useAuth ? QByteArray(macLen, '\x00') : QByteArray();
+
+    auto assemblePacket = [&](const QByteArray &authParamBytes) {
+        QByteArray usmBody;
+        usmBody.append(encodeTlv(kTagOctetString, engineId));
+        usmBody.append(encodeBerInt(engineBoots));
+        usmBody.append(encodeBerInt(engineTime));
+        usmBody.append(encodeTlv(kTagOctetString, engineId.isEmpty() ? QByteArray() : creds.username.toUtf8()));
+        usmBody.append(encodeTlv(kTagOctetString, authParamBytes));
+        usmBody.append(encodeTlv(kTagOctetString, {})); // privParameters (noPriv)
+        const QByteArray usmSeq = encodeTlv(kTagSequence, usmBody);
+        const QByteArray secParamsOctet = encodeTlv(kTagOctetString, usmSeq);
+
+        QByteArray pduBody;
+        pduBody.append(encodeBerInt(requestId));
+        pduBody.append(encodeBerInt(0));
+        pduBody.append(encodeBerInt(0));
+        pduBody.append(encodeVarBindList(oids));
+
+        QByteArray scopedBody;
+        scopedBody.append(encodeTlv(kTagOctetString, engineId)); // contextEngineID
+        scopedBody.append(encodeTlv(kTagOctetString, {}));       // contextName
+        scopedBody.append(encodeTlv(pduTag, pduBody));
+        const QByteArray scopedPdu = encodeTlv(kTagSequence, scopedBody);
+
+        QByteArray whole;
+        whole.append(encodeBerInt(3)); // SNMPv3
+        whole.append(headerSeq);
+        whole.append(secParamsOctet);
+        whole.append(scopedPdu);
+        return encodeTlv(kTagSequence, whole);
+    };
+
+    QByteArray packet = assemblePacket(zeroAuthPlaceholder);
+    if (!useAuth) {
+        return packet;
+    }
+
+    const QByteArray localizedKey = (precomputedKey && !precomputedKey->isEmpty())
+        ? *precomputedKey
+        : localizeSnmpV3Key(creds.authPassphrase, engineId, creds.authProtocol);
+    if (localizedKey.isEmpty()) {
+        return {};
+    }
+    const QByteArray hmac = QMessageAuthenticationCode::hash(packet, localizedKey, algo).left(macLen);
+    return assemblePacket(hmac);
 }
 
 } // namespace
@@ -512,14 +624,14 @@ QByteArray localizeSnmpV3Key(const QString &passphrase,
     QCryptographicHash kuHash(algo);
     constexpr qsizetype kOneMegabyte = 1048576;
     QByteArray chunk;
-    chunk.reserve(4096);
+    chunk.reserve(4096 + pw.size());
     while (chunk.size() < 4096) {
         chunk.append(pw);
     }
     qsizetype remaining = kOneMegabyte;
     while (remaining > 0) {
-        const qsizetype step = std::min<qsizetype>(remaining, pw.size());
-        kuHash.addData(QByteArrayView(pw.constData(), step));
+        const qsizetype step = std::min<qsizetype>(remaining, chunk.size());
+        kuHash.addData(QByteArrayView(chunk.constData(), step));
         remaining -= step;
     }
     const QByteArray ku = kuHash.result();
@@ -560,65 +672,9 @@ QByteArray buildSnmpV3Request(quint8 pduTag,
                               qint32 engineTime,
                               const SnmpCredentials &creds,
                               const QVector<QString> &oids) {
-    QCryptographicHash::Algorithm algo = QCryptographicHash::Sha1;
-    int macLen = 0;
-    const bool useAuth = !engineId.isEmpty() && !creds.username.isEmpty()
-        && !creds.authPassphrase.isEmpty()
-        && authAlgorithmInfo(creds.authProtocol, &algo, &macLen);
-
-    // msgFlags: bit 0 = authFlag, bit 2 = reportableFlag.
-    const quint8 flags = static_cast<quint8>((useAuth ? 0x01U : 0x00U) | 0x04U);
-    QByteArray globalData;
-    globalData.append(encodeBerInt(msgId));
-    globalData.append(encodeBerInt(65507)); // msgMaxSize
-    globalData.append(encodeTlv(kTagOctetString, QByteArray(1, static_cast<char>(flags))));
-    globalData.append(encodeBerInt(3)); // USM security model = 3
-    const QByteArray headerSeq = encodeTlv(kTagSequence, globalData);
-
-    const QByteArray zeroAuthPlaceholder = useAuth ? QByteArray(macLen, '\x00') : QByteArray();
-
-    auto assemblePacket = [&](const QByteArray &authParamBytes) {
-        QByteArray usmBody;
-        usmBody.append(encodeTlv(kTagOctetString, engineId));
-        usmBody.append(encodeBerInt(engineBoots));
-        usmBody.append(encodeBerInt(engineTime));
-        usmBody.append(encodeTlv(kTagOctetString, engineId.isEmpty() ? QByteArray() : creds.username.toUtf8()));
-        usmBody.append(encodeTlv(kTagOctetString, authParamBytes));
-        usmBody.append(encodeTlv(kTagOctetString, {})); // privParameters (noPriv)
-        const QByteArray usmSeq = encodeTlv(kTagSequence, usmBody);
-        const QByteArray secParamsOctet = encodeTlv(kTagOctetString, usmSeq);
-
-        QByteArray pduBody;
-        pduBody.append(encodeBerInt(requestId));
-        pduBody.append(encodeBerInt(0));
-        pduBody.append(encodeBerInt(0));
-        pduBody.append(encodeVarBindList(oids));
-
-        QByteArray scopedBody;
-        scopedBody.append(encodeTlv(kTagOctetString, engineId)); // contextEngineID
-        scopedBody.append(encodeTlv(kTagOctetString, {}));       // contextName
-        scopedBody.append(encodeTlv(pduTag, pduBody));
-        const QByteArray scopedPdu = encodeTlv(kTagSequence, scopedBody);
-
-        QByteArray whole;
-        whole.append(encodeBerInt(3)); // SNMPv3
-        whole.append(headerSeq);
-        whole.append(secParamsOctet);
-        whole.append(scopedPdu);
-        return encodeTlv(kTagSequence, whole);
-    };
-
-    QByteArray packet = assemblePacket(zeroAuthPlaceholder);
-    if (!useAuth) {
-        return packet;
-    }
-
-    const QByteArray localizedKey = localizeSnmpV3Key(creds.authPassphrase, engineId, creds.authProtocol);
-    if (localizedKey.isEmpty()) {
-        return {};
-    }
-    const QByteArray hmac = QMessageAuthenticationCode::hash(packet, localizedKey, algo).left(macLen);
-    return assemblePacket(hmac);
+    return buildSnmpV3RequestWithKey(pduTag, msgId, requestId,
+                                     engineId, engineBoots, engineTime,
+                                     creds, oids, nullptr);
 }
 
 SnmpResponse parseSnmpResponse(const QByteArray &packet) {
@@ -731,7 +787,7 @@ QVector<SnmpVarBind> snmpGet(quint32 targetIpv4,
         return results;
     }
 
-    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed to create UDP socket for SNMP");
@@ -745,47 +801,51 @@ QVector<SnmpVarBind> snmpGet(quint32 targetIpv4,
     dest.sin_addr.s_addr = htonl(targetIpv4);
 
     QByteArray v3EngineId;
+    QByteArray v3LocalizedKey;
     qint32 v3EngineBoots = 0;
     qint32 v3EngineTime = 0;
     qint32 reqId = 2001;
     qint32 msgId = 6001;
 
     if (creds.version == SnmpVersion::V3) {
-        const QByteArray discReq = buildSnmpV3Request(
-            kPduGetRequest, msgId++, reqId++, {}, 0, 0, creds, {});
-        QByteArray discReply;
-        if (!udpExchange(fd, dest, discReq, creds.timeoutMs, &discReply, cancel)) {
+        const qint32 discReqId = reqId++;
+        const QByteArray discReq = buildSnmpV3RequestWithKey(
+            kPduGetRequest, msgId++, discReqId, {}, 0, 0, creds, {}, nullptr);
+        SnmpResponse discResp;
+        if (!udpExchange(fd, dest, discReq, creds.timeoutMs, discReqId, true, &discResp, cancel)) {
             ::close(fd);
             if (errorOut) {
                 *errorOut = QStringLiteral("SNMPv3 engine discovery timed out");
             }
             return results;
         }
-        const SnmpResponse parsed = parseSnmpResponse(discReply);
-        if (!parsed.ok || parsed.engineId.isEmpty()) {
+        if (!discResp.ok || discResp.engineId.isEmpty()) {
             ::close(fd);
             if (errorOut) {
                 *errorOut = QStringLiteral("SNMPv3 engine discovery returned invalid response");
             }
             return results;
         }
-        v3EngineId = parsed.engineId;
-        v3EngineBoots = parsed.engineBoots;
-        v3EngineTime = parsed.engineTime;
+        v3EngineId = discResp.engineId;
+        v3EngineBoots = discResp.engineBoots;
+        v3EngineTime = discResp.engineTime;
+        if (!creds.authPassphrase.isEmpty()) {
+            v3LocalizedKey = localizeSnmpV3Key(creds.authPassphrase, v3EngineId, creds.authProtocol);
+        }
     }
 
     QByteArray req;
     if (creds.version == SnmpVersion::V2c) {
         req = buildSnmpV2cRequest(kPduGetRequest, reqId, creds.community, oids);
     } else {
-        req = buildSnmpV3Request(kPduGetRequest, msgId, reqId,
-                                 v3EngineId, v3EngineBoots, v3EngineTime,
-                                 creds, oids);
+        req = buildSnmpV3RequestWithKey(kPduGetRequest, msgId, reqId,
+                                        v3EngineId, v3EngineBoots, v3EngineTime,
+                                        creds, oids,
+                                        v3LocalizedKey.isEmpty() ? nullptr : &v3LocalizedKey);
     }
 
-    QByteArray replyBytes;
-    if (!req.isEmpty() && udpExchange(fd, dest, req, creds.timeoutMs, &replyBytes, cancel)) {
-        const SnmpResponse parsed = parseSnmpResponse(replyBytes);
+    SnmpResponse parsed;
+    if (!req.isEmpty() && udpExchange(fd, dest, req, creds.timeoutMs, reqId, false, &parsed, cancel)) {
         if (parsed.ok && parsed.pduTag != kPduReport && parsed.errorStatus == 0) {
             for (const SnmpVarBind &vb : parsed.varBinds) {
                 if (!vb.value.isEndOfMib()) {
@@ -811,7 +871,7 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
         return results;
     }
 
-    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         if (errorOut) {
             *errorOut = QStringLiteral("Failed to create UDP socket for SNMP");
@@ -825,6 +885,7 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
     dest.sin_addr.s_addr = htonl(targetIpv4);
 
     QByteArray v3EngineId;
+    QByteArray v3LocalizedKey;
     qint32 v3EngineBoots = 0;
     qint32 v3EngineTime = 0;
     qint32 reqId = 1001;
@@ -832,27 +893,30 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
 
     if (creds.version == SnmpVersion::V3) {
         // RFC 3414 engine ID discovery via empty-user GetRequest.
-        const QByteArray discReq = buildSnmpV3Request(
-            kPduGetRequest, msgId++, reqId++, {}, 0, 0, creds, {});
-        QByteArray discReply;
-        if (!udpExchange(fd, dest, discReq, creds.timeoutMs, &discReply, cancel)) {
+        const qint32 discReqId = reqId++;
+        const QByteArray discReq = buildSnmpV3RequestWithKey(
+            kPduGetRequest, msgId++, discReqId, {}, 0, 0, creds, {}, nullptr);
+        SnmpResponse discResp;
+        if (!udpExchange(fd, dest, discReq, creds.timeoutMs, discReqId, true, &discResp, cancel)) {
             ::close(fd);
             if (errorOut) {
                 *errorOut = QStringLiteral("SNMPv3 engine discovery timed out");
             }
             return results;
         }
-        const SnmpResponse parsed = parseSnmpResponse(discReply);
-        if (!parsed.ok || parsed.engineId.isEmpty()) {
+        if (!discResp.ok || discResp.engineId.isEmpty()) {
             ::close(fd);
             if (errorOut) {
                 *errorOut = QStringLiteral("SNMPv3 engine discovery returned invalid response");
             }
             return results;
         }
-        v3EngineId = parsed.engineId;
-        v3EngineBoots = parsed.engineBoots;
-        v3EngineTime = parsed.engineTime;
+        v3EngineId = discResp.engineId;
+        v3EngineBoots = discResp.engineBoots;
+        v3EngineTime = discResp.engineTime;
+        if (!creds.authPassphrase.isEmpty()) {
+            v3LocalizedKey = localizeSnmpV3Key(creds.authPassphrase, v3EngineId, creds.authProtocol);
+        }
     }
 
     QString currentOid = rootOid.trimmed();
@@ -864,23 +928,23 @@ QVector<SnmpVarBind> snmpWalk(quint32 targetIpv4,
         if (creds.version == SnmpVersion::V2c) {
             req = buildSnmpV2cRequest(kPduGetNextRequest, curReqId, creds.community, {currentOid});
         } else {
-            req = buildSnmpV3Request(kPduGetNextRequest, msgId++, curReqId,
-                                     v3EngineId, v3EngineBoots, v3EngineTime,
-                                     creds, {currentOid});
+            req = buildSnmpV3RequestWithKey(kPduGetNextRequest, msgId++, curReqId,
+                                            v3EngineId, v3EngineBoots, v3EngineTime,
+                                            creds, {currentOid},
+                                            v3LocalizedKey.isEmpty() ? nullptr : &v3LocalizedKey);
         }
         if (req.isEmpty()) {
             break;
         }
 
-        QByteArray replyBytes;
-        if (!udpExchange(fd, dest, req, creds.timeoutMs, &replyBytes, cancel)) {
+        SnmpResponse parsed;
+        if (!udpExchange(fd, dest, req, creds.timeoutMs, curReqId, false, &parsed, cancel)) {
             if (step == 0 && errorOut) {
                 *errorOut = QStringLiteral("SNMP request timed out");
             }
             break;
         }
 
-        const SnmpResponse parsed = parseSnmpResponse(replyBytes);
         if (!parsed.ok || parsed.pduTag == kPduReport || parsed.errorStatus != 0 || parsed.varBinds.isEmpty()) {
             break;
         }

@@ -530,7 +530,7 @@ bool sendSubnetBroadcastPing(quint32 broadcastIpv4HostOrder,
     packet[1] = 0;
     packet[6] = 0x00;
     packet[7] = 0x42;
-    std::memcpy(packet + 8, "OMALBCPG", 8);
+    std::memcpy(packet + 8, "SWEEPBCP", 8);
     const quint16 csum = icmpChecksum(packet, sizeof(packet));
     packet[2] = static_cast<unsigned char>((csum >> 8) & 0xFFU);
     packet[3] = static_cast<unsigned char>(csum & 0xFFU);

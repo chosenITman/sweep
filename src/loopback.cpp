@@ -440,17 +440,46 @@ QVector<LoopbackInterface> queryLoopbacksViaSsh(const QString &hostIp,
                                                 const QString &username,
                                                 int timeoutMs,
                                                 const std::atomic<bool> *cancel) {
-    if (hostIp.trimmed().isEmpty() || (cancel && cancel->load())) {
+    if (cancel && cancel->load()) {
         return {};
     }
+    quint32 ipVal = 0;
+    if (!parseIpv4(hostIp.trimmed(), &ipVal)) {
+        return {};
+    }
+    const QString normalizedIp = ipv4ToString(ipVal);
+
+    for (const QChar ch : username) {
+        const ushort u = ch.unicode();
+        if (u < 0x20 || u == 0x7f) {
+            return {};
+        }
+    }
+    const QString trimmedUser = username.trimmed();
+    if (!trimmedUser.isEmpty()) {
+        if (trimmedUser.size() > 64 || trimmedUser.startsWith(QLatin1Char('-'))) {
+            return {};
+        }
+        for (const QChar ch : trimmedUser) {
+            const ushort u = ch.unicode();
+            const bool allowed = (u >= 'A' && u <= 'Z')
+                || (u >= 'a' && u <= 'z')
+                || (u >= '0' && u <= '9')
+                || u == '.' || u == '_' || u == '-';
+            if (!allowed) {
+                return {};
+            }
+        }
+    }
+
     const QString sshBin = QStandardPaths::findExecutable(QStringLiteral("ssh"));
     if (sshBin.isEmpty()) {
         return {};
     }
 
-    const QString target = username.trimmed().isEmpty()
-        ? hostIp.trimmed()
-        : QStringLiteral("%1@%2").arg(username.trimmed(), hostIp.trimmed());
+    const QString target = trimmedUser.isEmpty()
+        ? normalizedIp
+        : QStringLiteral("%1@%2").arg(trimmedUser, normalizedIp);
     const int connectSecs = std::max(1, (timeoutMs + 999) / 1000);
 
     QProcess proc;
@@ -459,6 +488,11 @@ QVector<LoopbackInterface> queryLoopbacksViaSsh(const QString &hostIp,
         QStringLiteral("-o"), QStringLiteral("StrictHostKeyChecking=no"),
         QStringLiteral("-o"), QStringLiteral("UserKnownHostsFile=/dev/null"),
         QStringLiteral("-o"), QStringLiteral("ConnectTimeout=%1").arg(connectSecs),
+        QStringLiteral("-o"), QStringLiteral("ForwardAgent=no"),
+        QStringLiteral("-o"), QStringLiteral("ForwardX11=no"),
+        QStringLiteral("-o"), QStringLiteral("ClearAllForwardings=yes"),
+        QStringLiteral("-o"), QStringLiteral("PermitLocalCommand=no"),
+        QStringLiteral("--"),
         target,
         QStringLiteral("ip addr show 2>/dev/null || ifconfig -a 2>/dev/null || ifconfig 2>/dev/null")
     });

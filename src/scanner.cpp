@@ -66,7 +66,7 @@ bool probeIcmp(quint32 ipv4HostOrder, int timeoutMs, int *latencyMs, bool *suppo
     packet[1] = 0;
     packet[6] = static_cast<unsigned char>((seq >> 8) & 0xFFU);
     packet[7] = static_cast<unsigned char>(seq & 0xFFU);
-    std::memcpy(packet + 8, "OMALSCAN", 8);
+    std::memcpy(packet + 8, "SWEEPPNG", 8);
     const quint16 csum = internetChecksum(packet, sizeof(packet));
     packet[2] = static_cast<unsigned char>((csum >> 8) & 0xFFU);
     packet[3] = static_cast<unsigned char>(csum & 0xFFU);
@@ -257,7 +257,7 @@ QString grabHttpBanner(quint32 ipv4HostOrder, quint16 port, int timeoutMs) {
     }
 
     const QByteArray req = "GET / HTTP/1.0\r\nHost: " + ipv4ToString(ipv4HostOrder).toLatin1()
-        + "\r\nUser-Agent: Sweep/0.2\r\nConnection: close\r\n\r\n";
+        + "\r\nUser-Agent: Sweep/1.1.1\r\nConnection: close\r\n\r\n";
     if (::send(fd, req.constData(), static_cast<size_t>(req.size()), MSG_NOSIGNAL) <= 0) {
         ::close(fd);
         return {};
@@ -479,11 +479,15 @@ QString Scanner::lastScanCompletedAt() const {
     return m_lastScanCompletedAt;
 }
 
-void Scanner::start(const QVector<quint32> &targets, const ScanConfig &config) {
+void Scanner::start(const QVector<quint32> &targets, const ScanConfig &config, quint64 generation) {
     stop();
     m_cancel.store(false);
     m_running.store(true);
-    m_coordinator = std::thread(&Scanner::runScan, this, targets, config);
+    m_coordinator = std::thread(&Scanner::runScan, this, targets, config, generation);
+}
+
+void Scanner::requestStop() {
+    m_cancel.store(true);
 }
 
 void Scanner::stop() {
@@ -494,7 +498,7 @@ void Scanner::stop() {
     m_running.store(false);
 }
 
-void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
+void Scanner::runScan(QVector<quint32> targets, ScanConfig config, quint64 generation) {
     QElapsedTimer totalTimer;
     totalTimer.start();
     const QString startedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
@@ -510,8 +514,8 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
     const int total = targets.size();
     if (total == 0) {
         m_running.store(false);
-        emit progressChanged(0, 0);
-        emit finished(false);
+        emit progressChanged(0, 0, generation);
+        emit finished(false, generation);
         return;
     }
 
@@ -588,12 +592,12 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                         std::lock_guard<std::mutex> lock(aliveMutex);
                         alive.insert(ipVal, rec);
                     }
-                    emit hostFound(rec);
+                    emit hostFound(rec, generation);
                 }
 
                 const int done = scanned.fetch_add(1) + 1;
                 if (done == total || done % 4 == 0) {
-                    emit progressChanged(done, total);
+                    emit progressChanged(done, total, generation);
                 }
             }
         });
@@ -607,7 +611,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
 
     if (m_cancel.load()) {
         m_running.store(false);
-        emit finished(true);
+        emit finished(true, generation);
         return;
     }
 
@@ -637,9 +641,9 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
         rec.mac = arpIt->mac;
         rec.vendor = m_oui.lookup(rec.mac);
         if (existed) {
-            emit hostUpdated(rec);
+            emit hostUpdated(rec, generation);
         } else {
-            emit hostFound(rec);
+            emit hostFound(rec, generation);
         }
     }
 
@@ -814,7 +818,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                                                 || svc.name.compare(QStringLiteral("TLS"), Qt::CaseInsensitive) == 0);
                         if (isTlsPort) {
                             TlsCertInfo cert;
-                            if (probeTlsCertificate(rec.ip, svc.port, &cert, 1200)) {
+                            if (probeTlsCertificate(rec.ip, svc.port, &cert, 1200, &m_cancel)) {
                                 rec.tlsCerts.append(cert);
                                 if (svc.detail.isEmpty() && !cert.subjectCn.isEmpty()) {
                                     svc.detail = QStringLiteral("%1 CN=%2").arg(cert.tlsProtocol, cert.subjectCn);
@@ -852,9 +856,21 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     if (!m_cancel.load()) {
                         int stratum = 0;
                         if (probeUdpNtpService(ipVal, &stratum, 300)) {
-                            rec.services.append(ServiceInfo {
-                                QStringLiteral("NTP"), 123, QStringLiteral("Stratum %1").arg(stratum)
-                            });
+                            bool hasNtp = false;
+                            for (ServiceInfo &s : rec.services) {
+                                if (s.port == 123) {
+                                    if (s.detail.isEmpty()) {
+                                        s.detail = QStringLiteral("Stratum %1").arg(stratum);
+                                    }
+                                    hasNtp = true;
+                                    break;
+                                }
+                            }
+                            if (!hasNtp) {
+                                rec.services.append(ServiceInfo {
+                                    QStringLiteral("NTP"), 123, QStringLiteral("Stratum %1").arg(stratum)
+                                });
+                            }
                         }
                     }
                 }
@@ -876,7 +892,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                         std::lock_guard<std::mutex> lock(aliveMutex);
                         alive.insert(ipVal, rec);
                     }
-                    emit hostUpdated(rec);
+                    emit hostUpdated(rec, generation);
                 }
             }
         });
@@ -908,7 +924,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                 rec.mac = arpIt->mac;
                 rec.vendor = m_oui.lookup(rec.mac);
                 alive.insert(ipVal, rec);
-                emit hostUpdated(rec);
+                emit hostUpdated(rec, generation);
             }
         }
 
@@ -933,9 +949,9 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     rec.vendor = conflict.macs.first().vendor;
                 }
                 if (existed) {
-                    emit hostUpdated(rec);
+                    emit hostUpdated(rec, generation);
                 } else {
-                    emit hostFound(rec);
+                    emit hostFound(rec, generation);
                 }
             }
         }
@@ -954,7 +970,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                 if (!mac.isEmpty() && v6ByMac.contains(mac)) {
                     rec.ipv6Addresses = v6ByMac.value(mac);
                     alive.insert(ipVal, rec);
-                    emit hostUpdated(rec);
+                    emit hostUpdated(rec, generation);
                 }
             }
             std::lock_guard<std::mutex> lock(m_resultMutex);
@@ -982,7 +998,7 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
                     }
                     rec.switchPortSummary = summary;
                     alive.insert(ipVal, rec);
-                    emit hostUpdated(rec);
+                    emit hostUpdated(rec, generation);
                 }
             }
 
@@ -1000,8 +1016,8 @@ void Scanner::runScan(QVector<quint32> targets, ScanConfig config) {
 
     const bool cancelled = m_cancel.load();
     m_running.store(false);
-    emit progressChanged(total, total);
-    emit finished(cancelled);
+    emit progressChanged(total, total, generation);
+    emit finished(cancelled, generation);
 }
 
 } // namespace sweep

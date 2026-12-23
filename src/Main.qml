@@ -19,7 +19,8 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || profilesDialog.opened || modulesDialog.opened || printDialog.opened || auditFindingsDialog.opened
+    readonly property bool modalOpen: help.opened || profilesDialog.opened || modulesDialog.opened || printDialog.opened || auditFindingsDialog.opened
+    readonly property bool typing: rangeField.activeFocus || filterField.activeFocus || sipReflectorField.activeFocus || modalOpen
     readonly property bool showMacColumn: win.width >= 860
     readonly property bool showVendorColumn: win.width >= 660
     readonly property color surfaceColor: theme.colors.lighter_background || theme.background
@@ -200,22 +201,22 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Ctrl+E"
-        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        enabled: !win.modalOpen && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportCsv()
     }
     Shortcut {
         sequence: "Ctrl+J"
-        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        enabled: !win.modalOpen && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportJson()
     }
     Shortcut {
         sequence: "Ctrl+Shift+P"
-        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        enabled: !win.modalOpen && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: backend.exportPdf()
     }
     Shortcut {
         sequence: "Ctrl+P"
-        enabled: !help.opened && (backend.aliveCount > 0 || backend.hosts.count > 0)
+        enabled: !win.modalOpen && (backend.aliveCount > 0 || backend.hosts.count > 0)
         onActivated: {
             backend.refreshPrinters()
             printDialog.open()
@@ -223,7 +224,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: "Escape"
-        enabled: !help.opened
+        enabled: !win.modalOpen
         onActivated: {
             if (win.typing) {
                 contentRoot.forceActiveFocus()
@@ -484,8 +485,8 @@ ApplicationWindow {
                     objectName: "sipReflectorField"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 140
-                    Layout.preferredWidth: 260
-                    Layout.maximumWidth: 280
+                    Layout.preferredWidth: 320
+                    Layout.maximumWidth: 340
                     text: backend.sipReflectorHost
                     placeholderText: qsTr("SIP reflector host/IP (UDP 5060)")
                     selectByMouse: true
@@ -1247,7 +1248,7 @@ ApplicationWindow {
                     spacing: 24
 
                     Label {
-                        Layout.preferredWidth: 84
+                        Layout.preferredWidth: 108
                         text: modelData.keys
                         color: theme.accent
                         font.bold: true
@@ -1263,6 +1264,7 @@ ApplicationWindow {
         id: profilesDialog
         objectName: "profilesDialog"
         anchors.centerIn: Overlay.overlay
+        width: Math.min(508, win.width - 32)
         modal: true
         focus: true
         title: qsTr("Scan Profiles & Ports")
@@ -1281,7 +1283,7 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 460
+            width: parent.width
             spacing: 12
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
@@ -1432,6 +1434,7 @@ ApplicationWindow {
         id: modulesDialog
         objectName: "modulesDialog"
         anchors.centerIn: Overlay.overlay
+        width: Math.min(548, win.width - 32)
         modal: true
         focus: true
         title: qsTr("Scan Modules & SNMP")
@@ -1443,21 +1446,22 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 500
+            width: parent.width
             spacing: 8
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
             ScrollView {
-                Layout.preferredWidth: 500
-                Layout.maximumWidth: 500
+                id: modulesScroll
+                Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(modulesCol.implicitHeight, Math.max(260, win.height - 200))
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: ScrollBar.AlwaysOn
 
                 ColumnLayout {
                     id: modulesCol
-                    width: 484
+                    width: Math.max(200, modulesScroll.availableWidth - 14)
                     spacing: 6
                     LayoutMirroring.enabled: win.rightToLeft
                     LayoutMirroring.childrenInherit: true
@@ -1721,6 +1725,13 @@ ApplicationWindow {
                 }
             }
 
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: win.borderColor
+                opacity: 0.45
+            }
+
             RowLayout {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
@@ -1738,6 +1749,7 @@ ApplicationWindow {
         id: printDialog
         objectName: "printDialog"
         anchors.centerIn: Overlay.overlay
+        width: Math.min(608, win.width - 32)
         modal: true
         focus: true
         title: qsTr("Print & Brand Audit Report")
@@ -1749,14 +1761,13 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 500
+            width: parent.width
             spacing: 10
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
             Label {
                 Layout.fillWidth: true
-                Layout.maximumWidth: 500
                 wrapMode: Text.Wrap
                 color: win.mutedColor
                 font.pixelSize: 12
@@ -1885,6 +1896,7 @@ ApplicationWindow {
                 }
 
                 Button {
+                    id: printDialogConfirmButton
                     objectName: "printDialogConfirmButton"
                     text: qsTr("Print")
                     highlighted: true
@@ -1893,6 +1905,13 @@ ApplicationWindow {
                     onClicked: {
                         if (backend.printAuditReport(printerCombo.currentText))
                             printDialog.close()
+                    }
+                    contentItem: Label {
+                        text: printDialogConfirmButton.text
+                        font: printDialogConfirmButton.font
+                        color: printDialogConfirmButton.enabled ? theme.accentForeground : win.mutedColor
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }
@@ -1904,6 +1923,7 @@ ApplicationWindow {
         id: auditFindingsDialog
         objectName: "auditFindingsDialog"
         anchors.centerIn: Overlay.overlay
+        width: Math.min(608, win.width - 32)
         modal: true
         focus: true
         title: qsTr("Audit Findings")
@@ -1915,7 +1935,7 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            implicitWidth: 560
+            width: parent.width
             spacing: 12
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true

@@ -31,7 +31,6 @@
 #include "jsonstore.h"
 #include "loopback.h"
 #include "printer.h"
-#include "report.h"
 #include "mdns.h"
 #include "netbios.h"
 #include "oui.h"
@@ -39,6 +38,7 @@
 #include "range.h"
 #include "report.h"
 #include "scanner.h"
+#include "sipalg.h"
 #include "snmp.h"
 #include "tailscale.h"
 #include "theme.h"
@@ -1248,7 +1248,7 @@ private slots:
 
         QByteArray out, err;
         QCOMPARE(runHeadless({"--version"}, &out, &err), 0);
-        QVERIFY(out.contains("sweep 1.1.0"));
+        QVERIFY(out.contains("sweep 1.1.1"));
 
         QCOMPARE(runHeadless({"--help"}, &out, &err), 0);
         QVERIFY(out.contains("sweep scan"));
@@ -1589,11 +1589,16 @@ private slots:
         QVERIFY(backend.auditWave1());
         QVERIFY(backend.auditWave2());
 
-        // Ctrl+P opens Print Network Audit Report dialog; Escape closes it cleanly.
+        // Ctrl+P opens Print Network Audit Report dialog; Print button uses accentForeground; Escape closes cleanly.
         auto *printDialog = window->findChild<QObject *>("printDialog");
         QVERIFY(printDialog);
         QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
         QTRY_VERIFY(printDialog->property("opened").toBool());
+        if (auto *printBtn = window->findChild<QObject *>("printDialogConfirmButton")) {
+            auto *printLabel = printBtn->property("contentItem").value<QQuickItem *>();
+            QVERIFY(printLabel);
+            QCOMPARE(printLabel->property("color").value<QColor>(), theme.accentForeground());
+        }
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!printDialog->property("visible").toBool());
 
@@ -1671,8 +1676,8 @@ private slots:
         // 5. Executive risk findings engine (critical findings sorted first)
         Wave2InfrastructureAudit w2;
         w2.health.dhcpServers = {
-            DhcpServerOffer {"192.0.2.1", "", "192.0.2.100", "255.255.255.0", "192.0.2.1", {}, 3600},
-            DhcpServerOffer {"192.0.2.250", "", "192.0.2.200", "255.255.255.0", "192.0.2.250", {}, 3600},
+            DhcpServerOffer {"192.0.2.1", "192.0.2.100", "255.255.255.0", "192.0.2.1", {}, 3600},
+            DhcpServerOffer {"192.0.2.250", "192.0.2.200", "255.255.255.0", "192.0.2.250", {}, 3600},
         };
         const auto findings = evaluateAuditFindings({h1, h2}, drift, w2, QStringLiteral("on"));
         QVERIFY(findings.size() >= 6);
@@ -2084,12 +2089,13 @@ private slots:
 
         // 5. Local SIP reflector setting persists atomically via settings.json.
         const QString settingsPath = dir.filePath("settings.json");
+        FakeFilePicker settingsPicker;
         {
-            Backend writer(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
+            Backend writer(&settingsPicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
                            dir.filePath("p2.json"), settingsPath);
             writer.setSipReflectorHost("reflector.example.test");
         }
-        Backend reader(new FakeFilePicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
+        Backend reader(&settingsPicker, dir.filePath("f2.json"), dir.filePath("h2.json"),
                        dir.filePath("p2.json"), settingsPath);
         QCOMPARE(reader.sipReflectorHost(), QString("reflector.example.test"));
 
@@ -2104,8 +2110,9 @@ private slots:
         // 8. Local report branding persists in settings.json (while clientName stays session-only)
         //    and renders cleanly into executive HTML audit reports.
         const QString brandSettingsPath = dir.filePath("brand-settings.json");
+        FakeFilePicker brandPicker;
         {
-            Backend brandWriter(new FakeFilePicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
+            Backend brandWriter(&brandPicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
                                 dir.filePath("p3.json"), brandSettingsPath);
             brandWriter.setBrandCompany("Acme Network Audits");
             brandWriter.setBrandPreparedBy("Senior Engineer");
@@ -2113,7 +2120,7 @@ private slots:
             brandWriter.setBrandFooter("Confidential — Internal Review");
             brandWriter.setBrandClient("North Branch Office");
         }
-        Backend brandReader(new FakeFilePicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
+        Backend brandReader(&brandPicker, dir.filePath("f3.json"), dir.filePath("h3.json"),
                             dir.filePath("p3.json"), brandSettingsPath);
         QCOMPARE(brandReader.brandCompany(), QString("Acme Network Audits"));
         QCOMPARE(brandReader.brandPreparedBy(), QString("Senior Engineer"));
@@ -2135,6 +2142,133 @@ private slots:
         QVERIFY(brandedHtml.contains("audit@example.test"));
         QVERIFY(brandedHtml.contains("Confidential — Internal Review"));
         QVERIFY(brandedHtml.contains("1. Executive Summary"));
+    }
+
+    void auditHardeningAndRegressionTests() {
+        using namespace sweep;
+
+        // 1. SIP ALG payload builder, evaluator, and loopback UDP echo probe with cancellation.
+        const QByteArray payload = buildSipOptionsPayload("192.168.100.10", 50600, "127.0.0.1", 5060);
+        QVERIFY(payload.startsWith("OPTIONS sip:alg-check@127.0.0.1:5060 SIP/2.0\r\n"));
+        QVERIFY(payload.contains("s=SIP ALG Check\r\n"));
+        QCOMPARE(evaluateSipAlgReply(payload, payload), SipAlgStatus::Off);
+        QByteArray rewritten = payload;
+        rewritten.replace("192.168.100.10", "203.0.113.55");
+        QCOMPARE(evaluateSipAlgReply(payload, rewritten), SipAlgStatus::On);
+        QCOMPARE(evaluateSipAlgReply(payload, {}), SipAlgStatus::Timeout);
+
+        QUdpSocket reflector;
+        QVERIFY(reflector.bind(QHostAddress::LocalHost, 0));
+        QObject::connect(&reflector, &QUdpSocket::readyRead, &reflector, [&reflector]() {
+            while (reflector.hasPendingDatagrams()) {
+                QByteArray dg(static_cast<qsizetype>(reflector.pendingDatagramSize()), Qt::Uninitialized);
+                QHostAddress sender;
+                quint16 senderPort = 0;
+                reflector.readDatagram(dg.data(), dg.size(), &sender, &senderPort);
+                reflector.writeDatagram(dg, sender, senderPort);
+            }
+        });
+
+        SipAlgStatus echoStatus = SipAlgStatus::Timeout;
+        {
+            QEventLoop loop;
+            std::thread t([&]() {
+                echoStatus = checkSipAlg("127.0.0.1", reflector.localPort(), 1000);
+                QMetaObject::invokeMethod(&loop, "quit", Qt::QueuedConnection);
+            });
+            loop.exec();
+            t.join();
+        }
+        QCOMPARE(echoStatus, SipAlgStatus::Off);
+
+        // Pre-cancelled checkSipAlg returns Timeout immediately.
+        std::atomic<bool> preCancel {true};
+        QCOMPARE(checkSipAlg("127.0.0.1", reflector.localPort(), 1000, &preCancel), SipAlgStatus::Timeout);
+
+        // 2. Security: openService rejects invalid IPs, option injection, and out-of-range ports.
+        QTemporaryDir dir;
+        FakeFilePicker picker;
+        Backend backend(&picker, dir.filePath("f.json"), dir.filePath("h.json"),
+                        dir.filePath("p.json"), dir.filePath("s.json"));
+        QVERIFY(!backend.openService("SSH", "-oProxyCommand=id", 22));
+        QVERIFY(!backend.openService("HTTP", "evil.example/path", 80));
+        QVERIFY(!backend.openService("HTTP", "192.0.2.1", -1));
+        QVERIFY(!backend.openService("HTTP", "192.0.2.1", 70000));
+
+        // 3. Security: queryLoopbacksViaSsh rejects invalid IPs and option-injecting usernames.
+        QVERIFY(queryLoopbacksViaSsh("-oProxyCommand=id", "admin", 200).isEmpty());
+        QVERIFY(queryLoopbacksViaSsh("192.0.2.1", "-oProxyCommand=id", 200).isEmpty());
+        QVERIFY(queryLoopbacksViaSsh("192.0.2.1", "user@evil", 200).isEmpty());
+        QVERIFY(queryLoopbacksViaSsh("192.0.2.1", "bad user", 200).isEmpty());
+
+        // 4. Security: CSV formula injection protection preserves plain numbers.
+        QCOMPARE(escapeCsvField("=CMD|' /C calc'!A0"), QString("'=CMD|' /C calc'!A0"));
+        QCOMPARE(escapeCsvField("+1+1"), QString("'+1+1"));
+        QCOMPARE(escapeCsvField("-cmd"), QString("'-cmd"));
+        QCOMPARE(escapeCsvField("@SUM(A1)"), QString("'@SUM(A1)"));
+        QCOMPARE(escapeCsvField("\t=1+1"), QString("'\t=1+1"));
+        QCOMPARE(escapeCsvField("-1"), QString("-1"));
+        QCOMPARE(escapeCsvField("42"), QString("42"));
+        QCOMPARE(escapeCsvField("plain,with,comma"), QString("\"plain,with,comma\""));
+
+        // 5. HTML report single-pass placeholder safety (%3 / %4 in untrusted router/switch names).
+        ReportContext htmlCtx;
+        htmlCtx.range = "192.0.2.0/24";
+        htmlCtx.wave2.vlans = {
+            SwitchVlanInfo {"192.0.2.1", "sw-%3-%4", 10, "Servers"},
+        };
+        htmlCtx.wave2.routes = {
+            SnmpRouteEntry {"192.0.2.1", "rtr-%3-%6", "0.0.0.0", "0.0.0.0", "192.0.2.254", 5},
+        };
+        const QString safeHtml = buildAuditReportHtml(htmlCtx, {});
+        QVERIFY(safeHtml.contains("sw-%3-%4"));
+        QVERIFY(safeHtml.contains("rtr-%3-%6"));
+
+        // 6. Named printer not found must fail explicitly (never silently fall back).
+        QString printErr;
+        QVERIFY(!printAuditToPrinter("<html><body>test</body></html>",
+                                     "NonExistent-Sweep-Printer-9999", &printErr));
+        QVERIFY(printErr.contains("not found", Qt::CaseInsensitive));
+
+        // 7. Canonical SNMP version label parity between GUI and CLI.
+        QCOMPARE(formatSnmpVersionLabel(SnmpVersion::V2c), QString("v2c"));
+        QCOMPARE(formatSnmpVersionLabel(SnmpVersion::V3), QString("v3"));
+        QCOMPARE(formatSnmpVersionLabel(SnmpVersion::None), QString("none"));
+        backend.setSnmpVersion("2c");
+        backend.setSnmpCommunity("public");
+        backend.loadDemoFixtures();
+        const QString jsonPath = dir.filePath("gui-report.json");
+        QVERIFY(backend.exportJsonToFile(jsonPath, "full"));
+        QFile jf(jsonPath);
+        QVERIFY(jf.open(QIODevice::ReadOnly));
+        const QJsonObject guiReport = QJsonDocument::fromJson(jf.readAll()).object();
+        QCOMPARE(guiReport.value("provenance").toObject().value("snmpVersion").toString(), QString("v2c"));
+
+        // 8. Demo mode state clears on real scan, and demo refreshPrinters never exposes real CUPS printers.
+        backend.refreshPrinters();
+        QCOMPARE(backend.availablePrinters(), QStringList{"Office-LaserJet-Demo"});
+        backend.setTargetRange("127.0.0.1/32");
+        backend.startScan();
+        backend.stopScan();
+        QVERIFY(!backend.scanning());
+
+        // 9. Destroying Backend while checkSipAlg is running exits cleanly without UAF.
+        {
+            Backend ephemeral(&picker, dir.filePath("ef.json"), dir.filePath("eh.json"),
+                              dir.filePath("ep.json"), dir.filePath("es.json"));
+            ephemeral.checkSipAlg("127.0.0.1");
+        }
+
+        // 10. DNS name length cap (>255 octets must be rejected).
+        QByteArray longDns;
+        for (int i = 0; i < 6; ++i) {
+            longDns.append(char(50));
+            longDns.append(QByteArray(50, 'a'));
+        }
+        longDns.append(char(0));
+        qsizetype dnsOff = 0;
+        QString dnsOut;
+        QVERIFY(!decodeDnsName(longDns, &dnsOff, &dnsOut));
     }
 };
 

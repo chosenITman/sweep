@@ -47,26 +47,57 @@ Backend::Backend(sweep::FilePicker *filePicker,
     , m_scanner(this) {
     m_filterModel.setSourceModel(&m_hostModel);
 
-    connect(&m_hostModel, &sweep::HostModel::countChanged, this, &Backend::aliveCountChanged);
-    connect(&m_hostModel, &QAbstractItemModel::dataChanged, this, &Backend::aliveCountChanged);
+    m_findingsDebounce.setSingleShot(true);
+    m_findingsDebounce.setInterval(150);
+    connect(&m_findingsDebounce, &QTimer::timeout, this, [this]() {
+        refreshCachedFindings();
+        emit aliveCountChanged();
+    });
+
+    auto onModelMutated = [this]() {
+        if (m_scanning) {
+            scheduleFindingsRefresh();
+        } else {
+            refreshCachedFindings();
+        }
+        emit aliveCountChanged();
+    };
+    connect(&m_hostModel, &sweep::HostModel::countChanged, this, onModelMutated);
+    connect(&m_hostModel, &QAbstractItemModel::dataChanged, this, onModelMutated);
     connect(&m_filterModel, &sweep::HostFilterModel::filterTextChanged, this, &Backend::filterTextChanged);
     connect(&m_filterModel, &sweep::HostFilterModel::favoritesOnlyChanged, this, &Backend::favoritesOnlyChanged);
 
     connect(&m_scanner, &sweep::Scanner::hostFound, this,
-            [this](const sweep::HostRecord &record) { ingestDiscoveredHost(record); },
+            [this](const sweep::HostRecord &record, quint64 generation) {
+                if (generation != m_scanGeneration) {
+                    return;
+                }
+                ingestDiscoveredHost(record);
+            },
             Qt::QueuedConnection);
     connect(&m_scanner, &sweep::Scanner::hostUpdated, this,
-            [this](const sweep::HostRecord &record) { ingestDiscoveredHost(record); },
+            [this](const sweep::HostRecord &record, quint64 generation) {
+                if (generation != m_scanGeneration) {
+                    return;
+                }
+                ingestDiscoveredHost(record);
+            },
             Qt::QueuedConnection);
     connect(&m_scanner, &sweep::Scanner::progressChanged, this,
-            [this](int scanned, int total) {
+            [this](int scanned, int total, quint64 generation) {
+                if (generation != m_scanGeneration) {
+                    return;
+                }
                 m_scannedCount = scanned;
                 m_totalCount = total;
                 emit progressChanged();
             },
             Qt::QueuedConnection);
     connect(&m_scanner, &sweep::Scanner::finished, this,
-            [this](bool cancelled) {
+            [this](bool cancelled, quint64 generation) {
+                if (generation != m_scanGeneration) {
+                    return;
+                }
                 if (!cancelled) {
                     if (m_freshScan) {
                         m_lastDrift = {};
@@ -79,7 +110,9 @@ Backend::Backend(sweep::FilePicker *filePicker,
                         emit baselineChanged();
                     }
                 }
+                m_findingsDebounce.stop();
                 m_scanning = false;
+                refreshCachedFindings();
                 emit scanningChanged();
                 emit aliveCountChanged();
                 setNotice(cancelled ? QStringLiteral("stopped") : QStringLiteral("complete"));
@@ -95,6 +128,11 @@ Backend::Backend(sweep::FilePicker *filePicker,
 }
 
 Backend::~Backend() {
+    m_findingsDebounce.stop();
+    m_sipCancel.store(true);
+    if (m_sipThread.joinable()) {
+        m_sipThread.join();
+    }
     m_scanner.stop();
 }
 
@@ -145,17 +183,18 @@ int Backend::loopbackHostCount() const {
     return count;
 }
 
-int Backend::auditFindingCount() const {
-    const auto wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
-    return sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState).size();
+void Backend::scheduleFindingsRefresh() {
+    if (!m_findingsDebounce.isActive()) {
+        m_findingsDebounce.start();
+    }
 }
 
-QVariantList Backend::auditFindings() const {
+void Backend::refreshCachedFindings() {
     const auto wave2 = m_demoMode ? m_demoWave2 : m_scanner.lastWave2Audit();
-    const auto findings = sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState);
+    m_cachedFindings = sweep::evaluateAuditFindings(m_hostModel.records(), m_lastDrift, wave2, m_sipAlgState);
     QVariantList out;
-    out.reserve(findings.size());
-    for (const sweep::AuditFinding &f : findings) {
+    out.reserve(m_cachedFindings.size());
+    for (const sweep::AuditFinding &f : m_cachedFindings) {
         QVariantMap item;
         item.insert(QStringLiteral("severity"), f.severity);
         item.insert(QStringLiteral("category"), f.category);
@@ -164,7 +203,15 @@ QVariantList Backend::auditFindings() const {
         item.insert(QStringLiteral("detail"), f.detail);
         out.append(item);
     }
-    return out;
+    m_cachedFindingsVariant = std::move(out);
+}
+
+int Backend::auditFindingCount() const {
+    return m_cachedFindings.size();
+}
+
+QVariantList Backend::auditFindings() const {
+    return m_cachedFindingsVariant;
 }
 
 void Backend::setDetectDuplicateIps(bool enabled) {
@@ -255,6 +302,7 @@ void Backend::resetCurrentBaseline() {
     }
     m_lastDrift = {};
     setLastError({});
+    refreshCachedFindings();
     emit baselineChanged();
     emit aliveCountChanged();
     setNotice(QStringLiteral("baselineReset"));
@@ -518,6 +566,9 @@ void Backend::startScan() {
 
     setLastError({});
     setNotice({});
+    m_demoMode = false;
+    m_demoWave2 = {};
+    m_demoIpv6.clear();
     m_lastDrift = {};
     m_lastScanUsedTailscale = parsed.usedTailscale;
     m_tailscaleHostnames = parsed.tailscaleHostnames;
@@ -527,28 +578,35 @@ void Backend::startScan() {
     for (const quint32 ipVal : parsed.hosts) {
         m_lastTargetIps.insert(sweep::ipv4ToString(ipVal));
     }
+    const quint64 generation = ++m_scanGeneration;
     m_history.beginScan(m_activeNetworkKey, m_freshScan);
     m_hostModel.clear();
     seedOfflineFavorites();
+    refreshCachedFindings();
     m_scannedCount = 0;
     m_totalCount = parsed.hosts.size();
     m_scanning = true;
     emit progressChanged();
     emit scanningChanged();
+    emit aliveCountChanged();
 
     sweep::ScanConfig effectiveConfig = m_scanConfig;
     effectiveConfig.customServicePorts = parsedPorts.ports;
-    m_scanner.start(parsed.hosts, effectiveConfig);
+    m_scanner.start(parsed.hosts, effectiveConfig, generation);
 }
 
 void Backend::stopScan() {
     if (!m_scanning && !m_scanner.isRunning()) {
         return;
     }
-    m_scanner.stop();
+    ++m_scanGeneration;
+    m_findingsDebounce.stop();
+    m_scanner.requestStop();
     if (m_scanning) {
         m_scanning = false;
+        refreshCachedFindings();
         emit scanningChanged();
+        emit aliveCountChanged();
         setNotice(QStringLiteral("stopped"));
     }
 }
@@ -604,36 +662,39 @@ void Backend::copyText(const QString &text) {
 }
 
 bool Backend::openService(const QString &serviceName, const QString &ip, int port) {
-    if (ip.isEmpty()) {
+    quint32 ipVal = 0;
+    if (!sweep::parseIpv4(ip, &ipVal) || port < 0 || port > 65535) {
+        setLastError(QStringLiteral("Invalid host address or port"));
         return false;
     }
+    const QString safeIp = sweep::ipv4ToString(ipVal);
     const QString svc = serviceName.trimmed().toUpper();
 
     if (svc == QStringLiteral("HTTP") || svc == QStringLiteral("HTTPS")) {
         const QString scheme = svc.toLower();
         const int defaultPort = (svc == QStringLiteral("HTTPS")) ? 443 : 80;
         const QString url = (port > 0 && port != defaultPort)
-            ? QStringLiteral("%1://%2:%3").arg(scheme, ip).arg(port)
-            : QStringLiteral("%1://%2").arg(scheme, ip);
+            ? QStringLiteral("%1://%2:%3").arg(scheme, safeIp).arg(port)
+            : QStringLiteral("%1://%2").arg(scheme, safeIp);
         return QDesktopServices::openUrl(QUrl(url));
     }
 
     if (svc == QStringLiteral("SMB")) {
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("smb://%1").arg(ip)));
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("smb://%1").arg(safeIp)));
     }
     if (svc == QStringLiteral("VNC")) {
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("vnc://%1").arg(ip)));
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("vnc://%1").arg(safeIp)));
     }
     if (svc == QStringLiteral("FTP")) {
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("ftp://%1").arg(ip)));
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("ftp://%1").arg(safeIp)));
     }
     if (svc == QStringLiteral("IPP")) {
         const int targetPort = port > 0 ? port : 631;
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("http://%1:%2").arg(ip).arg(targetPort)));
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("http://%1:%2").arg(safeIp).arg(targetPort)));
     }
 
     if (svc == QStringLiteral("RDP")) {
-        const QString rdpUrl = QStringLiteral("rdp://%1").arg(ip);
+        const QString rdpUrl = QStringLiteral("rdp://%1").arg(safeIp);
         if (!QStandardPaths::findExecutable(QStringLiteral("remmina")).isEmpty()) {
             return QProcess::startDetached(QStringLiteral("remmina"), {QStringLiteral("-c"), rdpUrl});
         }
@@ -642,11 +703,13 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
 
     if (svc == QStringLiteral("SSH")) {
         if (!QStandardPaths::findExecutable(QStringLiteral("xdg-terminal-exec")).isEmpty()) {
-            return QProcess::startDetached(QStringLiteral("xdg-terminal-exec"), {QStringLiteral("ssh"), ip});
+            return QProcess::startDetached(QStringLiteral("xdg-terminal-exec"),
+                                           {QStringLiteral("ssh"), QStringLiteral("--"), safeIp});
         }
         const QString terminal = qEnvironmentVariable("TERMINAL");
         if (!terminal.isEmpty()) {
-            return QProcess::startDetached(terminal, {QStringLiteral("-e"), QStringLiteral("ssh"), ip});
+            return QProcess::startDetached(terminal,
+                                           {QStringLiteral("-e"), QStringLiteral("ssh"), QStringLiteral("--"), safeIp});
         }
         setLastError(QStringLiteral("No terminal launcher found for SSH"));
         return false;
@@ -656,7 +719,7 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
         const QString scheme = (port == 443 || port == 8443 || port == 8006)
             ? QStringLiteral("https")
             : QStringLiteral("http");
-        return QDesktopServices::openUrl(QUrl(QStringLiteral("%1://%2:%3").arg(scheme, ip).arg(port)));
+        return QDesktopServices::openUrl(QUrl(QStringLiteral("%1://%2:%3").arg(scheme, safeIp).arg(port)));
     }
 
     setLastError(QStringLiteral("Unsupported service: %1").arg(serviceName));
@@ -670,18 +733,22 @@ void Backend::exportCsv(const QString &level) {
     const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
     const QString suggested = QStringLiteral("sweep-%1-%2.csv").arg(cleanLevel, stamp);
+    QPointer<Backend> self(this);
     m_filePicker->saveFile(
         QStringLiteral("Export CSV"),
         suggested,
         QStringLiteral("CSV files"),
         QStringLiteral("*.csv"),
-        [this, cleanLevel](const QString &path, const QString &error) {
+        [self, cleanLevel](const QString &path, const QString &error) {
+            if (!self) {
+                return;
+            }
             if (!error.isEmpty()) {
-                setLastError(error);
+                self->setLastError(error);
                 return;
             }
             if (!path.isEmpty()) {
-                exportCsvToFile(path, cleanLevel);
+                self->exportCsvToFile(path, cleanLevel);
             }
         });
 }
@@ -715,18 +782,22 @@ void Backend::exportJson(const QString &level) {
     const QString cleanLevel = level.trimmed().isEmpty() ? QStringLiteral("full") : level.trimmed().toLower();
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
     const QString suggested = QStringLiteral("sweep-%1-%2.json").arg(cleanLevel, stamp);
+    QPointer<Backend> self(this);
     m_filePicker->saveFile(
         QStringLiteral("Export JSON"),
         suggested,
         QStringLiteral("JSON files"),
         QStringLiteral("*.json"),
-        [this, cleanLevel](const QString &path, const QString &error) {
+        [self, cleanLevel](const QString &path, const QString &error) {
+            if (!self) {
+                return;
+            }
             if (!error.isEmpty()) {
-                setLastError(error);
+                self->setLastError(error);
                 return;
             }
             if (!path.isEmpty()) {
-                exportJsonToFile(path, cleanLevel);
+                self->exportJsonToFile(path, cleanLevel);
             }
         });
 }
@@ -734,7 +805,7 @@ void Backend::exportJson(const QString &level) {
 sweep::ReportContext Backend::buildReportContext() const {
     sweep::ReportContext ctx;
     const QString ver = QCoreApplication::applicationVersion();
-    ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.1.0") : ver;
+    ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.1.1") : ver;
     ctx.range = m_targetRange;
     ctx.totalTargets = m_totalCount;
     ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();
@@ -758,7 +829,7 @@ sweep::ReportContext Backend::buildReportContext() const {
     ctx.provenance.duplicateIpEnabled = m_scanConfig.detectDuplicateIps;
     ctx.provenance.loopbackEnabled = m_scanConfig.detectLoopbacks;
     ctx.provenance.snmpEnabled = m_scanConfig.snmp.isConfigured();
-    ctx.provenance.snmpVersionLabel = snmpVersion();
+    ctx.provenance.snmpVersionLabel = sweep::formatSnmpVersionLabel(m_scanConfig.snmp.version);
     ctx.provenance.portsSpec = m_customPorts;
     return ctx;
 }
@@ -775,18 +846,22 @@ void Backend::exportPdf() {
     }
     const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmm"));
     const QString suggested = QStringLiteral("sweep-audit-%1.pdf").arg(stamp);
+    QPointer<Backend> self(this);
     m_filePicker->saveFile(
         QStringLiteral("Export Audit PDF"),
         suggested,
         QStringLiteral("PDF documents"),
         QStringLiteral("*.pdf"),
-        [this](const QString &path, const QString &error) {
+        [self](const QString &path, const QString &error) {
+            if (!self) {
+                return;
+            }
             if (!error.isEmpty()) {
-                setLastError(error);
+                self->setLastError(error);
                 return;
             }
             if (!path.isEmpty()) {
-                exportPdfToFile(path);
+                self->exportPdfToFile(path);
             }
         });
 }
@@ -805,6 +880,12 @@ bool Backend::exportPdfToFile(const QString &filePath) {
 }
 
 void Backend::refreshPrinters() {
+    if (m_demoMode) {
+        m_availablePrinters = {QStringLiteral("Office-LaserJet-Demo")};
+        m_defaultPrinter = QStringLiteral("Office-LaserJet-Demo");
+        emit printersChanged();
+        return;
+    }
     m_availablePrinters = sweep::availablePrinters();
     m_defaultPrinter = sweep::defaultPrinterName();
     emit printersChanged();
@@ -925,32 +1006,38 @@ void Backend::checkSipAlg(const QString &reflectorHost) {
     if (!reflectorHost.isEmpty()) {
         setSipReflectorHost(reflectorHost);
     }
+    if (m_sipThread.joinable()) {
+        m_sipThread.join();
+    }
     const QString target = m_sipReflectorHost.trimmed();
+    m_sipCancel.store(false);
     m_sipAlgState = QStringLiteral("checking");
     emit sipAlgStateChanged();
 
-    QPointer<Backend> guard(this);
-    std::thread([guard, target]() {
-        const auto result = sweep::checkSipAlg(target, 5060, 2000);
+    m_sipThread = std::thread([this, target]() {
+        const auto result = sweep::checkSipAlg(target, 5060, 2000, &m_sipCancel);
+        if (m_sipCancel.load()) {
+            return;
+        }
         QString state = QStringLiteral("timeout");
         if (result == sweep::SipAlgStatus::Off) {
             state = QStringLiteral("off");
         } else if (result == sweep::SipAlgStatus::On) {
             state = QStringLiteral("on");
         }
-        if (guard) {
-            QMetaObject::invokeMethod(
-                guard.data(),
-                [guard, state]() {
-                    if (!guard) {
-                        return;
-                    }
-                    guard->m_sipAlgState = state;
-                    emit guard->sipAlgStateChanged();
-                },
-                Qt::QueuedConnection);
-        }
-    }).detach();
+        QMetaObject::invokeMethod(
+            this,
+            [this, state]() {
+                if (m_sipCancel.load()) {
+                    return;
+                }
+                m_sipAlgState = state;
+                refreshCachedFindings();
+                emit sipAlgStateChanged();
+                emit aliveCountChanged();
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void Backend::loadFixtureHosts(const QVector<sweep::HostRecord> &records) {
@@ -958,6 +1045,8 @@ void Backend::loadFixtureHosts(const QVector<sweep::HostRecord> &records) {
     for (const auto &rec : records) {
         m_hostModel.upsertHost(rec);
     }
+    refreshCachedFindings();
+    emit aliveCountChanged();
 }
 
 void Backend::loadDemoFixtures() {
@@ -1052,7 +1141,7 @@ void Backend::loadDemoFixtures() {
     m_demoWave2.health.dnsResolvers = {DnsResolverHealth {QStringLiteral("192.0.2.88"), true, 2}};
     m_demoWave2.health.dhcpProbeAvailable = true;
     m_demoWave2.health.dhcpServers = {
-        DhcpServerOffer {QStringLiteral("192.0.2.1"), QStringLiteral("74:83:C2:01:02:03"),
+        DhcpServerOffer {QStringLiteral("192.0.2.1"),
                          QStringLiteral("192.0.2.150"), QStringLiteral("255.255.255.0"),
                          QStringLiteral("192.0.2.1"), {QStringLiteral("192.0.2.88")}, 86400},
     };

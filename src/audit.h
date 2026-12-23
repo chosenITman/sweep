@@ -82,7 +82,6 @@ struct AuditFinding {
 
 struct DhcpServerOffer {
     QString serverIp;
-    QString serverMac;
     QString offeredIp;
     QString subnetMask;
     QString router;
@@ -174,7 +173,8 @@ struct AuditProvenance {
 bool probeTlsCertificate(const QString &hostIp,
                          quint16 port,
                          TlsCertInfo *out,
-                         int timeoutMs = 1500);
+                         int timeoutMs = 1500,
+                         const std::atomic<bool> *cancel = nullptr);
 
 // Wave 1: Banner grabs (SSH / FTP / SMTP / Telnet) over non-blocking TCP.
 QString probeTextBanner(quint32 ipv4HostOrder,

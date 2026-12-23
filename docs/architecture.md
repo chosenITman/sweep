@@ -1,4 +1,4 @@
-# Sweep Architecture & Design Specification (`v1.1.0`)
+# Sweep Architecture & Design Specification (`v1.1.1`)
 
 ## Goal
 
@@ -62,7 +62,7 @@ Sweep follows the standard Omarchy single-binary layout with a flat `src/` direc
    - If **Loopback Detection** is enabled, query each alive host via SNMP (`IF-MIB` `ifType == 24` + `IP-ADDR-MIB`), local `QNetworkInterface` inspection, or optional key-based SSH fallback.
    - If **Wave 1 Audit** is enabled, inspect TLS certificates (`443`, `8443`, `8006`, `9443`, `636`, or services named `HTTPS`/`TLS`), capture SSH/FTP/SMTP banners (`22`, `21`, `25`, `587`), send SMB2 Negotiate probes (`445`), and probe UDP DNS (`53`) and NTP (`123`).
 5. **Streaming Updates & Finalization:**
-   - Emit incremental `hostFound`, `hostUpdated`, `duplicateIpFound`, and `loopbacksFound` signals so rows, badges, and progress update live during the scan.
+   - Emit incremental `hostFound`, `hostUpdated`, `progressChanged`, and `finished` signals tagged with a monotonic scan generation ID so rows, badges, and progress update live while stale queued signals from cancelled scans are dropped.
    - If **Wave 1 Audit** is enabled, query Linux Netlink `RTM_GETNEIGH` for IPv6 neighbors and correlate them to discovered hosts by MAC.
    - If **Wave 2 Audit** is enabled, probe default gateway/DNS resolver health and RFC 2131 rogue DHCP servers, and attach switch CAM port/VLAN mappings back onto matching endpoint hosts.
    - Re-snapshot `/proc/net/arp` once more at scan end, emit final duplicate IP conflicts with OUI vendors and UTC timestamps, persist newly seen online hosts to `known-hosts.json`, and emit `finished`.
@@ -128,7 +128,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 
 ## Testing Strategy (`tests/sweep_tests.cpp`)
 
-All 36 offscreen tests run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and never touch the user's real LAN:
+All offscreen QtTest suites run via `bin/test` (`QT_QPA_PLATFORM=offscreen`) and never touch the user's real LAN:
 
 - **Core primitives:** Range parser (including wildcards, multi-range lists, and Tailscale tokens), Tailscale LocalAPI status JSON parser & client-LAN exclusion, `/proc/net/arp` parser, OUI lookup, NetBIOS `NBSTAT` codec, mDNS/DNS-SD wire parser, Wake-on-LAN 102-byte packet builder, SIP ALG payload builder/evaluator.
 - **Persistence & profiles:** Atomic Favorites store, per-network History/`NEW` baseline store (with cross-site isolation & partial-range drift safety), legacy `omalanscan` migration, local `settings.json` persistence (SIP reflector + report branding, session-only client name), custom port list parser, Scan Profile store.
@@ -175,7 +175,10 @@ All native networking modules live flat in `src/` under `namespace sweep` (auto-
 
 ## Release History & Roadmap
 
-### v1.1.0 — Current Release
+### v1.1.1 — Current Release
+- [x] **Security & Stability Hardening:** Hardened `--loopback-ssh` and `openService` launchers against option injection and SSH agent forwarding, added CSV formula injection protection, hardened `server/sip-reflector/` with payload validation + rate limiting + `DynamicUser=yes`, eliminated `checkSipAlg` detached-thread UAF, added scan generation IDs, made `stopScan()` and `PortalFilePicker` non-blocking, fixed SNMP socket/BER/v3 caching and mDNS/NetBIOS bounds, aligned CLI/GUI `newlyDiscovered` & `snmpVersion`, fixed modal `Escape` handling, and resolved UI contrast/clipping/narrow-window dialog issues.
+
+### v1.1.0
 - [x] **Core Native Scanner:** Parallel ICMP + non-blocking TCP reachability, `/proc/net/arp`, IEEE OUI lookup, Reverse DNS, NetBIOS (`NBSTAT`), RFC 6762 mDNS/DNS-SD, TCP service probing & HTTP banner grab, Wake-on-LAN
 - [x] **Workflow & Headless CLI:** Persistent IPv4-keyed Favorites (`favorites.json`), Scan History & `NEW` badge (`known-hosts.json`), Custom Ports & Scan Profiles (`profiles.json`), zero-display `QCoreApplication` CLI (`scan`, `subnets`, `wol`)
 - [x] **Network Diagnostics & SNMP:** SIP ALG Detector + standalone reflector daemon, native ASN.1 BER SNMPv2c/v3 client, Duplicate IP Detection (passive ARP, MAC flapping, `AF_PACKET` active ARP, ICMP broadcast, SNMP ARP walks), Loopback Discovery (SNMP `IF-MIB`/`IP-ADDR-MIB`, local, SSH fallback), Hardware/OS/Interface/LLDP Inventory

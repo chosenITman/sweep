@@ -51,12 +51,8 @@ QByteArray decodeHttpBody(const QByteArray &raw, int *statusCodeOut) {
         }
         bool ok = false;
         const qsizetype chunkSize = sizeToken.toLongLong(&ok, 16);
-        if (!ok || chunkSize <= 0) {
-            break;
-        }
         pos = lineEnd + 2;
-        if (pos + chunkSize > body.size()) {
-            decoded.append(body.mid(pos));
+        if (!ok || chunkSize <= 0 || chunkSize > body.size() - pos) {
             break;
         }
         decoded.append(body.mid(pos, chunkSize));

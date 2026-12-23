@@ -76,17 +76,18 @@ public:
     QString lastScanCompletedAt() const;
     qint64 lastScanDurationMs() const { return m_lastScanDurationMs.load(); }
 
-    void start(const QVector<quint32> &targets, const ScanConfig &config = ScanConfig());
+    void start(const QVector<quint32> &targets, const ScanConfig &config = ScanConfig(), quint64 generation = 0);
+    void requestStop();
     void stop();
 
 signals:
-    void hostFound(const sweep::HostRecord &record);
-    void hostUpdated(const sweep::HostRecord &record);
-    void progressChanged(int scanned, int total);
-    void finished(bool cancelled);
+    void hostFound(const sweep::HostRecord &record, quint64 generation);
+    void hostUpdated(const sweep::HostRecord &record, quint64 generation);
+    void progressChanged(int scanned, int total, quint64 generation);
+    void finished(bool cancelled, quint64 generation);
 
 private:
-    void runScan(QVector<quint32> targets, ScanConfig config);
+    void runScan(QVector<quint32> targets, ScanConfig config, quint64 generation);
 
     OuiDatabase m_oui;
     bool m_ouiLoaded = false;

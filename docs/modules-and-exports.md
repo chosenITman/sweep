@@ -143,7 +143,7 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Sweep
 {
   "schemaVersion": 2,
   "exportLevel": "full",
-  "appVersion": "1.1.0",
+  "appVersion": "1.1.1",
   "generatedAt": "2026-01-15T12:00:00Z",
   "range": "192.0.2.0/24",
   "totalTargets": 254,
@@ -250,7 +250,7 @@ At `--level full` (or desktop **`4. Full LAN Audit (.json)`** / `Ctrl+J`), Sweep
       "tlsCertificates": [],
       "smb": { "dialect": "SMB 3.1.1", "signingEnabled": true, "signingRequired": true },
       "ipv6Addresses": ["fe80::7683:c2ff:fe01:203"],
-      "switchPort": "core-sw01.lan:Gi0/24 (VLAN 1)"
+      "switchPort": "core-sw01.lan Gi0/24 (VLAN 1)"
     }
   ],
   "findings": [

@@ -1,6 +1,13 @@
 # Sweep SIP ALG Reflector (Linux / Debian VM)
 
-Minimal zero-dependency Python 3 UDP echo daemon for testing whether a client router or firewall has **SIP ALG** enabled. It immediately bounces back exact raw UDP bytes so Sweep can detect whether SIP `Via`, `Contact`, or SDP `c=IN IP4` headers were rewritten in transit.
+Minimal zero-dependency Python 3 UDP echo daemon for testing whether a client router or firewall has **SIP ALG** enabled. It bounces back exact raw UDP bytes for valid Sweep SIP ALG probes so Sweep can detect whether SIP `Via`, `Contact`, or SDP `c=IN IP4` headers were rewritten in transit.
+
+## Built-In Hardening & Abuse Controls
+
+- **Payload validation:** Only echoes datagrams up to `768` bytes starting with `OPTIONS sip:alg-check@` and containing `s=SIP ALG Check\r\n`.
+- **Anti-reflection port filtering:** Drops packets with source ports `< 1024` or equal to the reflector's own listening port.
+- **Rate limiting:** Enforces per-IP (`10 req/s`, burst `15`) and global (`100 req/s`, burst `150`) token-bucket limits with periodic pruning of idle IP state.
+- **systemd sandboxing:** Runs under `DynamicUser=yes` with restricted address families (`AF_INET`), `CapabilityBoundingSet=`, `MemoryDenyWriteExecute=yes`, and `@system-service` syscall filtering.
 
 ## Command-Line Options
 

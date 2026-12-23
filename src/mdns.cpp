@@ -142,10 +142,14 @@ bool decodeDnsName(const QByteArray &packet, qsizetype *offset, QString *outName
     qsizetype pos = *offset;
     qsizetype afterFirstPointer = -1;
     int jumps = 0;
+    qsizetype totalLen = 0;
 
     while (pos < packet.size()) {
         const auto len = static_cast<unsigned char>(packet.at(pos));
         if (len == 0) {
+            if (totalLen + 1 > 255) {
+                return false;
+            }
             if (afterFirstPointer < 0) {
                 *offset = pos + 1;
             } else {
@@ -176,6 +180,11 @@ bool decodeDnsName(const QByteArray &packet, qsizetype *offset, QString *outName
         }
 
         if ((len & 0xC0U) != 0 || pos + 1 + len > packet.size()) {
+            return false;
+        }
+        // RFC 1035 §2.3.4 limits: max 255 wire octets and max 127 labels.
+        totalLen += 1 + len;
+        if (totalLen + 1 > 255 || labels.size() >= 127) {
             return false;
         }
         labels.append(QString::fromUtf8(packet.constData() + pos + 1, len));
@@ -351,23 +360,67 @@ QString queryMdnsReverseName(quint32 ipv4HostOrder, int timeoutMs) {
         return {};
     }
 
-    pollfd pfd {};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    const int ready = ::poll(&pfd, 1, timeoutMs);
-    if (ready <= 0 || !(pfd.revents & POLLIN)) {
-        ::close(fd);
-        return {};
+    const auto deadline = SteadyClock::now() + std::chrono::milliseconds(std::max(1, timeoutMs));
+    for (;;) {
+        const auto now = SteadyClock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
+        pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = ::poll(&pfd, 1, remaining);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            break;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            continue;
+        }
+
+        char buf[1500];
+        sockaddr_in from {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t received = ::recvfrom(fd, buf, sizeof(buf), 0,
+                                            reinterpret_cast<sockaddr *>(&from), &fromLen);
+        if (received < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            break;
+        }
+        if (received == 0) {
+            continue;
+        }
+        if (fromLen < static_cast<socklen_t>(sizeof(from))
+            || from.sin_family != AF_INET
+            || from.sin_addr.s_addr != addr.sin_addr.s_addr) {
+            continue;
+        }
+
+        const QString name = parseMdnsReverseResponse(QByteArray(buf, static_cast<qsizetype>(received)));
+        if (!name.isEmpty()) {
+            ::close(fd);
+            return name;
+        }
     }
 
-    char buf[1500];
-    const ssize_t received = ::recvfrom(fd, buf, sizeof(buf), 0, nullptr, nullptr);
     ::close(fd);
-    if (received <= 0) {
-        return {};
-    }
-
-    return parseMdnsReverseResponse(QByteArray(buf, static_cast<qsizetype>(received)));
+    return {};
 }
 
 QHash<quint32, MdnsHostInfo> discoverMdnsHosts(int timeoutMs, const std::atomic<bool> *cancel) {
@@ -402,12 +455,25 @@ QHash<quint32, MdnsHostInfo> discoverMdnsHosts(int timeoutMs, const std::atomic<
         }
     }
 
+    constexpr int kMaxPacketsPerSweep = 2048;
+    constexpr int kMaxStateEntries = 1024;
+    int packetsProcessed = 0;
+
     MdnsParseState state;
-    const auto start = SteadyClock::now();
+    const auto deadline = SteadyClock::now() + std::chrono::milliseconds(std::max(0, timeoutMs));
     while (!cancel || !cancel->load()) {
-        const auto elapsed = static_cast<int>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - start).count());
-        const int remaining = timeoutMs - elapsed;
+        if (packetsProcessed >= kMaxPacketsPerSweep
+            || state.reverseNames.size() >= kMaxStateEntries
+            || state.hostToIp.size() >= kMaxStateEntries
+            || state.srvByFullName.size() >= kMaxStateEntries) {
+            break;
+        }
+        const auto now = SteadyClock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
         if (remaining <= 0) {
             break;
         }
@@ -422,16 +488,34 @@ QHash<quint32, MdnsHostInfo> discoverMdnsHosts(int timeoutMs, const std::atomic<
             }
             break;
         }
-        if (ready == 0 || !(pfd.revents & POLLIN)) {
+        if (ready == 0) {
+            continue;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
             continue;
         }
 
         char buf[4096];
         for (;;) {
-            const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0, nullptr, nullptr);
-            if (n <= 0) {
+            if ((cancel && cancel->load())
+                || SteadyClock::now() >= deadline
+                || packetsProcessed >= kMaxPacketsPerSweep
+                || state.reverseNames.size() >= kMaxStateEntries
+                || state.hostToIp.size() >= kMaxStateEntries
+                || state.srvByFullName.size() >= kMaxStateEntries) {
                 break;
             }
+            const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0, nullptr, nullptr);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                break;
+            }
+            ++packetsProcessed;
             parseMdnsPacket(QByteArray(buf, static_cast<qsizetype>(n)), &state);
         }
     }

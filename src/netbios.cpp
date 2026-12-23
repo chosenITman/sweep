@@ -6,6 +6,9 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstring>
 
 namespace sweep {
@@ -109,16 +112,28 @@ bool parseNetBiosStatusResponse(const QByteArray &packet, quint16 expectedTransa
         return false;
     }
 
+    const qsizetype rdataStart = pos;
+    const qsizetype rdataEnd = std::min(packet.size(), rdataStart + static_cast<qsizetype>(rdLength));
+
     const auto numNames = static_cast<unsigned char>(packet.at(pos));
     pos += 1;
 
     NetBiosInfo info;
     for (int i = 0; i < numNames; ++i) {
-        if (pos + 18 > packet.size()) {
+        if (pos + 18 > rdataEnd) {
             break;
         }
 
-        const QString name = QString::fromLatin1(packet.constData() + pos, 15).trimmed();
+        QString name;
+        name.reserve(15);
+        for (int j = 0; j < 15; ++j) {
+            const auto ch = static_cast<unsigned char>(packet.at(pos + j));
+            if (ch < 0x20U || ch == 0x7FU) {
+                continue;
+            }
+            name.append(QLatin1Char(static_cast<char>(ch)));
+        }
+        name = name.trimmed();
         const auto suffix = static_cast<unsigned char>(packet.at(pos + 15));
         const quint16 nameFlags = readU16Be(packet, pos + 16);
         const bool isGroup = (nameFlags & 0x8000U) != 0U;
@@ -165,27 +180,68 @@ std::optional<NetBiosInfo> queryNetBiosName(quint32 ipv4HostOrder, int timeoutMs
         return std::nullopt;
     }
 
-    pollfd pfd {};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    const int ready = ::poll(&pfd, 1, timeoutMs);
-    if (ready <= 0 || !(pfd.revents & POLLIN)) {
-        ::close(fd);
-        return std::nullopt;
+    const auto deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(std::max(1, timeoutMs));
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
+        pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = ::poll(&pfd, 1, remaining);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            break;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            continue;
+        }
+
+        char buffer[1024];
+        sockaddr_in from {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t received = ::recvfrom(fd, buffer, sizeof(buffer), 0,
+                                            reinterpret_cast<sockaddr *>(&from), &fromLen);
+        if (received < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            break;
+        }
+        if (received == 0) {
+            continue;
+        }
+        if (fromLen < static_cast<socklen_t>(sizeof(from))
+            || from.sin_family != AF_INET
+            || from.sin_addr.s_addr != addr.sin_addr.s_addr) {
+            continue;
+        }
+
+        NetBiosInfo info;
+        if (parseNetBiosStatusResponse(QByteArray(buffer, static_cast<qsizetype>(received)), txId, &info)) {
+            ::close(fd);
+            return info;
+        }
     }
 
-    char buffer[1024];
-    const ssize_t received = ::recvfrom(fd, buffer, sizeof(buffer), 0, nullptr, nullptr);
     ::close(fd);
-    if (received <= 0) {
-        return std::nullopt;
-    }
-
-    NetBiosInfo info;
-    if (!parseNetBiosStatusResponse(QByteArray(buffer, static_cast<qsizetype>(received)), txId, &info)) {
-        return std::nullopt;
-    }
-    return info;
+    return std::nullopt;
 }
 
 } // namespace sweep

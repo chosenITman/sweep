@@ -440,14 +440,27 @@ int runScan(const QStringList &args, const QString &version) {
     }
     config.customServicePorts = parsedPorts.ports;
 
+    HistoryStore history;
+    history.load();
+    const QString networkKey = resolveCurrentNetworkKey(targetSpec, config.arpTablePath);
+    if (resetBaseline) {
+        history.clearNetwork(networkKey);
+    }
+    const QVector<KnownHost> baseline = freshScan
+        ? QVector<KnownHost>{}
+        : history.entriesForNetwork(networkKey);
+    history.beginScan(networkKey, freshScan);
+
     HostModel model;
     Scanner scanner;
     QEventLoop loop;
 
-    auto upsertWithTailscaleFallback = [&model, &parsedRange](HostRecord rec) {
+    auto upsertWithTailscaleFallback = [&model, &parsedRange, &history](HostRecord rec, quint64) {
+        rec.online = true;
         if (rec.hostname.isEmpty() && parsedRange.tailscaleHostnames.contains(rec.ip)) {
             rec.hostname = parsedRange.tailscaleHostnames.value(rec.ip);
         }
+        rec.newlyDiscovered = history.isNewHost(rec.ip, rec.mac);
         model.upsertHost(rec);
     };
 
@@ -458,18 +471,8 @@ int runScan(const QStringList &args, const QString &version) {
                      upsertWithTailscaleFallback,
                      Qt::QueuedConnection);
     QObject::connect(&scanner, &Scanner::finished, &loop,
-                     [&loop](bool) { loop.quit(); },
+                     [&loop](bool, quint64) { loop.quit(); },
                      Qt::QueuedConnection);
-
-    HistoryStore history;
-    history.load();
-    const QString networkKey = resolveCurrentNetworkKey(targetSpec, config.arpTablePath);
-    if (resetBaseline) {
-        history.clearNetwork(networkKey);
-    }
-    const QVector<KnownHost> baseline = freshScan
-        ? QVector<KnownHost>{}
-        : history.entriesForNetwork(networkKey);
 
     QSet<QString> targetIps;
     targetIps.reserve(parsedRange.hosts.size());
@@ -525,9 +528,7 @@ int runScan(const QStringList &args, const QString &version) {
         ctx.provenance.duplicateIpEnabled = config.detectDuplicateIps;
         ctx.provenance.loopbackEnabled = config.detectLoopbacks;
         ctx.provenance.snmpEnabled = config.snmp.isConfigured();
-        ctx.provenance.snmpVersionLabel = config.snmp.version == SnmpVersion::V3
-            ? QStringLiteral("v3")
-            : (config.snmp.version == SnmpVersion::V2c ? QStringLiteral("v2c") : QStringLiteral("none"));
+        ctx.provenance.snmpVersionLabel = formatSnmpVersionLabel(config.snmp.version);
         ctx.provenance.portsSpec = portsSpec.isEmpty() ? defaultPortsSpec() : portsSpec;
         return ctx;
     };

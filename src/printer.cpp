@@ -73,11 +73,18 @@ bool exportAuditPdfToFile(const QString &html,
 bool printAuditToPrinter(const QString &html,
                          const QString &printerName,
                          QString *errorOut) {
-    QPrinterInfo info = printerName.trimmed().isEmpty()
+    const QString requested = printerName.trimmed();
+    QPrinterInfo info = requested.isEmpty()
         ? QPrinterInfo::defaultPrinter()
-        : QPrinterInfo::printerInfo(printerName.trimmed());
+        : QPrinterInfo::printerInfo(requested);
 
     if (info.isNull()) {
+        if (!requested.isEmpty()) {
+            if (errorOut) {
+                *errorOut = QStringLiteral("Printer '%1' not found.").arg(requested);
+            }
+            return false;
+        }
         const QStringList all = QPrinterInfo::availablePrinterNames();
         if (all.isEmpty()) {
             if (errorOut) {

@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 
 #include <arpa/inet.h>
@@ -136,6 +137,22 @@ QString macFromOidSuffix(const QString &suffix) {
     return normalizeMac(hex.join(':'));
 }
 
+quint16 internetChecksum(const unsigned char *data, size_t len) {
+    quint32 sum = 0;
+    size_t i = 0;
+    while (i + 1 < len) {
+        sum += (static_cast<quint32>(data[i]) << 8) | static_cast<quint32>(data[i + 1]);
+        i += 2;
+    }
+    if (i < len) {
+        sum += static_cast<quint32>(data[i]) << 8;
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xFFFFU) + (sum >> 16);
+    }
+    return static_cast<quint16>(~sum & 0xFFFFU);
+}
+
 QByteArray buildDnsStandardQuery(quint16 txId) {
     // Minimal RFC 1035 A query for "localhost" (works universally against DNS resolvers)
     QByteArray pkt;
@@ -158,8 +175,12 @@ QByteArray buildDnsStandardQuery(quint16 txId) {
 // Wave 1 Implementations
 // ============================================================================
 
-bool probeTlsCertificate(const QString &hostIp, quint16 port, TlsCertInfo *out, int timeoutMs) {
-    if (!out || hostIp.trimmed().isEmpty() || port == 0) {
+bool probeTlsCertificate(const QString &hostIp,
+                         quint16 port,
+                         TlsCertInfo *out,
+                         int timeoutMs,
+                         const std::atomic<bool> *cancel) {
+    if (!out || hostIp.trimmed().isEmpty() || port == 0 || (cancel && cancel->load())) {
         return false;
     }
 
@@ -168,9 +189,51 @@ bool probeTlsCertificate(const QString &hostIp, quint16 port, TlsCertInfo *out, 
     cfg.setPeerVerifyMode(QSslSocket::VerifyNone);
     socket.setSslConfiguration(cfg);
     socket.connectToHostEncrypted(hostIp, port);
-    if (!socket.waitForEncrypted(timeoutMs)) {
-        socket.abort();
-        return false;
+
+    QElapsedTimer timer;
+    timer.start();
+    const int budgetMs = std::max(100, timeoutMs);
+
+    while (socket.state() != QAbstractSocket::ConnectedState) {
+        if (cancel && cancel->load()) {
+            socket.abort();
+            return false;
+        }
+        const int rem = budgetMs - static_cast<int>(timer.elapsed());
+        if (rem <= 0) {
+            socket.abort();
+            return false;
+        }
+        if (socket.waitForConnected(std::min(rem, 100))) {
+            break;
+        }
+        if (socket.state() == QAbstractSocket::UnconnectedState
+            || (socket.error() != QAbstractSocket::SocketTimeoutError
+                && socket.error() != QAbstractSocket::UnknownSocketError)) {
+            socket.abort();
+            return false;
+        }
+    }
+
+    while (!socket.isEncrypted()) {
+        if (cancel && cancel->load()) {
+            socket.abort();
+            return false;
+        }
+        const int rem = budgetMs - static_cast<int>(timer.elapsed());
+        if (rem <= 0) {
+            socket.abort();
+            return false;
+        }
+        if (socket.waitForEncrypted(std::min(rem, 100))) {
+            break;
+        }
+        if (socket.state() != QAbstractSocket::ConnectedState
+            || (socket.error() != QAbstractSocket::SocketTimeoutError
+                && socket.error() != QAbstractSocket::UnknownSocketError)) {
+            socket.abort();
+            return false;
+        }
     }
 
     const QSslCertificate cert = socket.peerCertificate();
@@ -419,12 +482,55 @@ bool probeUdpDnsService(quint32 ipv4HostOrder, int *latencyMsOut, int timeoutMs)
     }
 
     bool ok = false;
-    pollfd pfd {};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    if (::poll(&pfd, 1, timeoutMs) > 0 && (pfd.revents & POLLIN)) {
+    const auto deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(std::max(1, timeoutMs));
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
+        pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = ::poll(&pfd, 1, remaining);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            break;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            continue;
+        }
+
         char buf[512];
-        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+        sockaddr_in from {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0,
+                                     reinterpret_cast<sockaddr *>(&from), &fromLen);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            break;
+        }
+        if (fromLen < static_cast<socklen_t>(sizeof(from))
+            || from.sin_family != AF_INET
+            || from.sin_addr.s_addr != addr.sin_addr.s_addr) {
+            continue;
+        }
         if (n >= 12) {
             const quint16 respId = static_cast<quint16>((static_cast<quint8>(buf[0]) << 8)
                                                         | static_cast<quint8>(buf[1]));
@@ -434,6 +540,7 @@ bool probeUdpDnsService(quint32 ipv4HostOrder, int *latencyMsOut, int timeoutMs)
                 if (latencyMsOut) {
                     *latencyMsOut = static_cast<int>(timer.elapsed());
                 }
+                break;
             }
         }
     }
@@ -461,14 +568,58 @@ bool probeUdpNtpService(quint32 ipv4HostOrder, int *stratumOut, int timeoutMs) {
     }
 
     bool ok = false;
-    pollfd pfd {};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    if (::poll(&pfd, 1, timeoutMs) > 0 && (pfd.revents & POLLIN)) {
+    const auto deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(std::max(1, timeoutMs));
+    for (;;) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
+        pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = ::poll(&pfd, 1, remaining);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            break;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            continue;
+        }
+
         char buf[128];
-        const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
-        if (n >= 48) {
-            ok = parseNtpResponse(QByteArray(buf, static_cast<int>(n)), stratumOut);
+        sockaddr_in from {};
+        socklen_t fromLen = sizeof(from);
+        const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0,
+                                     reinterpret_cast<sockaddr *>(&from), &fromLen);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            break;
+        }
+        if (fromLen < static_cast<socklen_t>(sizeof(from))
+            || from.sin_family != AF_INET
+            || from.sin_addr.s_addr != addr.sin_addr.s_addr) {
+            continue;
+        }
+        if (n >= 48 && parseNtpResponse(QByteArray(buf, static_cast<int>(n)), stratumOut)) {
+            ok = true;
+            break;
         }
     }
     ::close(fd);
@@ -795,8 +946,8 @@ QVector<DhcpServerOffer> probeDhcpServers(int listenTimeoutMs,
     // Grab first non-loopback local MAC for the DHCP client hardware address
     QByteArray mac6(6, '\x00');
     mac6[0] = 0x02;
-    mac6[1] = 0x4F;
-    mac6[2] = 0x4D;
+    mac6[1] = 0x53;
+    mac6[2] = 0x57;
     for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
         if ((iface.flags() & QNetworkInterface::IsUp)
             && !(iface.flags() & QNetworkInterface::IsLoopBack)) {
@@ -872,10 +1023,9 @@ InfrastructureHealth probeInfrastructureHealth(const LanContextInfo &lanContext,
                 quint16 csum;
                 quint16 id;
                 quint16 seq;
-            } icmp {8, 0, 0, 0x4F4D, 1};
-            quint32 sum = (static_cast<quint32>(icmp.type) << 8) + icmp.id + icmp.seq;
-            while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
-            icmp.csum = htons(static_cast<quint16>(~sum));
+            } icmp {8, 0, 0, htons(0x5357), htons(1)};
+            icmp.csum = htons(internetChecksum(
+                reinterpret_cast<const unsigned char *>(&icmp), sizeof(icmp)));
 
             sockaddr_in addr {};
             addr.sin_family = AF_INET;

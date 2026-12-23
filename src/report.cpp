@@ -247,13 +247,35 @@ ExportLevel parseExportLevel(const QString &name, bool *ok) {
     return ExportLevel::Full;
 }
 
-QString escapeCsvField(const QString &value) {
-    if (!value.contains(',') && !value.contains('"') && !value.contains('\n') && !value.contains('\r')) {
-        return value;
+QString formatSnmpVersionLabel(SnmpVersion version) {
+    if (version == SnmpVersion::V2c) {
+        return QStringLiteral("v2c");
     }
-    QString escaped = value;
-    escaped.replace(QStringLiteral("\""), QStringLiteral("\"\""));
-    return QStringLiteral("\"%1\"").arg(escaped);
+    if (version == SnmpVersion::V3) {
+        return QStringLiteral("v3");
+    }
+    return QStringLiteral("none");
+}
+
+QString escapeCsvField(const QString &value) {
+    QString safe = value;
+    if (!safe.isEmpty()) {
+        const QChar first = safe.at(0);
+        const bool formulaTrigger = (first == '=' || first == '+' || first == '-'
+                                     || first == '@' || first == '\t' || first == '\r');
+        if (formulaTrigger) {
+            bool isPlainNumber = false;
+            safe.toDouble(&isPlainNumber);
+            if (!isPlainNumber) {
+                safe.prepend('\'');
+            }
+        }
+    }
+    if (!safe.contains(',') && !safe.contains('"') && !safe.contains('\n') && !safe.contains('\r')) {
+        return safe;
+    }
+    safe.replace(QStringLiteral("\""), QStringLiteral("\"\""));
+    return QStringLiteral("\"%1\"").arg(safe);
 }
 
 QByteArray buildComprehensiveCsv(const QVector<HostRecord> &hosts, ExportLevel level) {
@@ -629,7 +651,9 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         else ++infoCount;
     }
 
-    const QJsonObject fullJson = buildUnifiedReportJson(context, hosts, ExportLevel::Full);
+    ReportContext effectiveCtx = context;
+    effectiveCtx.generatedAt = generated;
+    const QJsonObject fullJson = buildUnifiedReportJson(effectiveCtx, hosts, ExportLevel::Full);
     const QString sha256 = fullJson.value(QStringLiteral("reportSha256")).toString();
 
     QString html;
@@ -706,10 +730,10 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
     html += QStringLiteral("<h2>1. Executive Summary</h2>");
     const QString summaryText = findings.isEmpty()
         ? QStringLiteral("Discovered %1 online host(s) out of %2 scanned record(s). No critical, warning, or informational audit findings were identified.")
-              .arg(aliveCount).arg(hosts.size())
+              .arg(QString::number(aliveCount), QString::number(hosts.size()))
         : QStringLiteral("Discovered %1 online host(s) out of %2 scanned record(s), with %3 total finding(s): %4 critical, %5 warning, and %6 informational.")
-              .arg(aliveCount).arg(hosts.size()).arg(findings.size())
-              .arg(critCount).arg(warnCount).arg(infoCount);
+              .arg(QString::number(aliveCount), QString::number(hosts.size()), QString::number(findings.size()),
+                   QString::number(critCount), QString::number(warnCount), QString::number(infoCount));
     html += QStringLiteral("<div class='summary-box'>%1</div>").arg(htmlEsc(summaryText));
 
     html += QStringLiteral(
@@ -721,9 +745,9 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
         "<td><div class='kpi-num'>%6</div><div class='kpi-lbl'>Duplicate IPs</div></td>"
         "<td><div class='kpi-num'>%7</div><div class='kpi-lbl'>Loopback Hosts</div></td>"
         "</tr></table>")
-                .arg(aliveCount).arg(hosts.size())
-                .arg(critCount).arg(warnCount).arg(infoCount)
-                .arg(dupCount).arg(loCount);
+                .arg(QString::number(aliveCount), QString::number(hosts.size()),
+                     QString::number(critCount), QString::number(warnCount), QString::number(infoCount),
+                     QString::number(dupCount), QString::number(loCount));
 
     // 2. LAN Context & Infrastructure Health
     html += QStringLiteral("<h2>2. LAN Context &amp; Infrastructure Health</h2><table>");
@@ -738,7 +762,7 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
     if (!context.wave2.health.dnsResolvers.isEmpty()) {
         for (const auto &d : context.wave2.health.dnsResolvers) {
             dnsParts.append(d.reachable
-                                ? QStringLiteral("%1 (%2 ms)").arg(htmlEsc(d.serverIp)).arg(d.latencyMs)
+                                ? QStringLiteral("%1 (%2 ms)").arg(htmlEsc(d.serverIp), QString::number(d.latencyMs))
                                 : QStringLiteral("%1 (UNREACHABLE)").arg(htmlEsc(d.serverIp)));
         }
     } else {
@@ -753,9 +777,9 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
                      dnsParts.isEmpty() ? QStringLiteral("—") : dnsParts.join(QStringLiteral(", ")),
                      context.sipAlgStatus.isEmpty() ? QStringLiteral("Not tested") : htmlEsc(context.sipAlgStatus.toUpper()),
                      dhcpParts.isEmpty() ? (context.wave2.health.dhcpProbeAvailable ? QStringLiteral("None replied") : QStringLiteral("Not probed"))
-                                         : dhcpParts.join(QStringLiteral("; ")))
-                .arg(context.lanContext.arpCacheCount)
-                .arg(context.ipv6Neighbors.size());
+                                         : dhcpParts.join(QStringLiteral("; ")),
+                     QString::number(context.lanContext.arpCacheCount),
+                     QString::number(context.ipv6Neighbors.size()));
 
     // 3. Executive Audit Findings
     html += QStringLiteral("<h2>3. Audit Findings &amp; Risks (%1)</h2>").arg(findings.size());
@@ -831,7 +855,9 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
                 const auto &v = context.wave2.vlans.at(i);
                 html += QStringLiteral("<tr%1><td>%2</td><td class='mono'>%3</td><td>%4</td></tr>")
                             .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
-                                 htmlEsc(v.switchName)).arg(v.vlanId).arg(htmlEsc(v.name));
+                                 htmlEsc(v.switchName),
+                                 QString::number(v.vlanId),
+                                 htmlEsc(v.name));
             }
             html += QStringLiteral("</table>");
         }
@@ -841,8 +867,11 @@ QString buildAuditReportHtml(const ReportContext &context, const QVector<HostRec
                 const auto &r = context.wave2.routes.at(i);
                 html += QStringLiteral("<tr%1><td>%2</td><td class='mono'>%3</td><td class='mono'>%4</td><td class='mono'>%5</td><td>%6</td></tr>")
                             .arg(i % 2 == 1 ? QStringLiteral(" class='alt'") : QString(),
-                                 htmlEsc(r.routerName), htmlEsc(r.destination), htmlEsc(r.netmask), htmlEsc(r.nextHop))
-                            .arg(r.metric);
+                                 htmlEsc(r.routerName),
+                                 htmlEsc(r.destination),
+                                 htmlEsc(r.netmask),
+                                 htmlEsc(r.nextHop),
+                                 QString::number(r.metric));
             }
             html += QStringLiteral("</table>");
         }

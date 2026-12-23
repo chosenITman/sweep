@@ -12,7 +12,12 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
+#include <QVariantList>
 #include <QVector>
+
+#include <atomic>
+#include <thread>
 
 // Main QObject exposed to QML as `backend`.
 // Orchestrates off-thread LAN scans, manages persistent Favorites (including
@@ -220,6 +225,8 @@ private:
     QString resolveNetworkKeyForTarget() const;
     void loadLocalSettings();
     void saveLocalSettings() const;
+    void scheduleFindingsRefresh();
+    void refreshCachedFindings();
     sweep::ReportContext buildReportContext() const;
     void seedOfflineFavorites();
     void ingestDiscoveredHost(sweep::HostRecord record);
@@ -228,6 +235,7 @@ private:
     bool writeAtomicTextFile(const QString &filePath, const QByteArray &bytes);
 
     bool m_scanning = false;
+    quint64 m_scanGeneration = 0;
     int m_scannedCount = 0;
     int m_totalCount = 0;
     QString m_targetRange;
@@ -246,6 +254,11 @@ private:
     sweep::AuditDriftSummary m_lastDrift;
     sweep::Wave2InfrastructureAudit m_demoWave2;
     QVector<sweep::Ipv6Neighbor> m_demoIpv6;
+    QVector<sweep::AuditFinding> m_cachedFindings;
+    QVariantList m_cachedFindingsVariant;
+    QTimer m_findingsDebounce;
+    std::thread m_sipThread;
+    std::atomic<bool> m_sipCancel {false};
     bool m_demoMode = false;
     bool m_freshScan = false;
     bool m_lastScanUsedTailscale = false;

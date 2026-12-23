@@ -2,7 +2,10 @@
 
 #include <QRandomGenerator>
 
+#include <algorithm>
 #include <arpa/inet.h>
+#include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -62,9 +65,10 @@ SipAlgStatus evaluateSipAlgReply(const QByteArray &sentPayload,
 
 SipAlgStatus checkSipAlg(const QString &reflectorHost,
                          uint16_t reflectorPort,
-                         int timeoutMs) {
+                         int timeoutMs,
+                         const std::atomic<bool> *cancel) {
     const QString trimmed = reflectorHost.trimmed();
-    if (trimmed.isEmpty() || reflectorPort == 0) {
+    if (trimmed.isEmpty() || reflectorPort == 0 || (cancel && cancel->load())) {
         return SipAlgStatus::Timeout;
     }
 
@@ -80,6 +84,11 @@ SipAlgStatus checkSipAlg(const QString &reflectorHost,
         return SipAlgStatus::Timeout;
     }
 
+    if (cancel && cancel->load()) {
+        freeaddrinfo(res);
+        return SipAlgStatus::Timeout;
+    }
+
     const auto *destAddr = reinterpret_cast<const struct sockaddr_in *>(res->ai_addr);
     char destIpBuf[INET_ADDRSTRLEN] = {};
     if (!inet_ntop(AF_INET, &destAddr->sin_addr, destIpBuf, sizeof(destIpBuf))) {
@@ -87,7 +96,7 @@ SipAlgStatus checkSipAlg(const QString &reflectorHost,
         return SipAlgStatus::Timeout;
     }
 
-    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         freeaddrinfo(res);
         return SipAlgStatus::Timeout;
@@ -120,29 +129,66 @@ SipAlgStatus checkSipAlg(const QString &reflectorHost,
         QString::fromLatin1(destIpBuf),
         reflectorPort);
 
-    const ssize_t sent = send(fd, payload.constData(), static_cast<size_t>(payload.size()), 0);
+    ssize_t sent = -1;
+    do {
+        sent = send(fd, payload.constData(), static_cast<size_t>(payload.size()), 0);
+    } while (sent < 0 && errno == EINTR);
     if (sent != payload.size()) {
         close(fd);
         return SipAlgStatus::Timeout;
     }
 
-    struct pollfd pfd {};
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    const int ready = poll(&pfd, 1, timeoutMs);
-    if (ready <= 0 || !(pfd.revents & POLLIN)) {
+    const auto deadline = std::chrono::steady_clock::now()
+        + std::chrono::milliseconds(std::max(1, timeoutMs));
+    while (!cancel || !cancel->load()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) {
+            break;
+        }
+        const int remaining = static_cast<int>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count());
+        if (remaining <= 0) {
+            break;
+        }
+
+        struct pollfd pfd {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int ready = poll(&pfd, 1, std::min(remaining, 100));
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (ready == 0) {
+            continue;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            break;
+        }
+        if (!(pfd.revents & POLLIN)) {
+            continue;
+        }
+
+        char buf[4096];
+        const ssize_t n = recv(fd, buf, sizeof(buf), 0);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
+                continue;
+            }
+            break;
+        }
+        if (n == 0) {
+            continue;
+        }
+
         close(fd);
-        return SipAlgStatus::Timeout;
+        return evaluateSipAlgReply(payload, QByteArray(buf, static_cast<qsizetype>(n)));
     }
 
-    char buf[4096];
-    const ssize_t n = recv(fd, buf, sizeof(buf), 0);
     close(fd);
-    if (n <= 0) {
-        return SipAlgStatus::Timeout;
-    }
-
-    return evaluateSipAlgReply(payload, QByteArray(buf, static_cast<qsizetype>(n)));
+    return SipAlgStatus::Timeout;
 }
 
 }  // namespace sweep

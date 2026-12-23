@@ -4,7 +4,8 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMetaType>
-#include <QDBusReply>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QRandomGenerator>
 #include <QUrl>
 
@@ -108,6 +109,7 @@ void PortalFilePicker::saveFile(const QString &title,
     const QString expectedPath = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2")
                                      .arg(sender, token);
 
+    const quint64 seq = ++m_requestSeq;
     m_pendingCallback = std::move(callback);
     m_activeRequestPath = expectedPath;
 
@@ -134,28 +136,37 @@ void PortalFilePicker::saveFile(const QString &title,
                          QString::fromLatin1(kPortalPath),
                          QString::fromLatin1(kFileChooserIface),
                          bus);
-    QDBusReply<QDBusObjectPath> reply = iface.call(QStringLiteral("SaveFile"), QString(), title, options);
-    if (!reply.isValid()) {
-        finishPending({}, reply.error().message());
-        return;
-    }
+    QDBusPendingCall pending = iface.asyncCall(QStringLiteral("SaveFile"), QString(), title, options);
+    auto *watcher = new QDBusPendingCallWatcher(pending, this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, seq, watcher]() {
+        const QDBusPendingReply<QDBusObjectPath> reply = *watcher;
+        watcher->deleteLater();
+        if (seq != m_requestSeq || !m_pendingCallback) {
+            return;
+        }
+        if (!reply.isValid()) {
+            finishPending({}, reply.error().message());
+            return;
+        }
 
-    const QString actualPath = reply.value().path();
-    if (!actualPath.isEmpty() && actualPath != m_activeRequestPath) {
-        bus.disconnect(QString::fromLatin1(kPortalService),
-                       m_activeRequestPath,
-                       QString::fromLatin1(kRequestIface),
-                       QStringLiteral("Response"),
-                       this,
-                       SLOT(onPortalResponse(uint, QVariantMap)));
-        m_activeRequestPath = actualPath;
-        bus.connect(QString::fromLatin1(kPortalService),
-                    m_activeRequestPath,
-                    QString::fromLatin1(kRequestIface),
-                    QStringLiteral("Response"),
-                    this,
-                    SLOT(onPortalResponse(uint, QVariantMap)));
-    }
+        const QString actualPath = reply.value().path();
+        if (!actualPath.isEmpty() && actualPath != m_activeRequestPath) {
+            QDBusConnection session = QDBusConnection::sessionBus();
+            session.disconnect(QString::fromLatin1(kPortalService),
+                               m_activeRequestPath,
+                               QString::fromLatin1(kRequestIface),
+                               QStringLiteral("Response"),
+                               this,
+                               SLOT(onPortalResponse(uint, QVariantMap)));
+            m_activeRequestPath = actualPath;
+            session.connect(QString::fromLatin1(kPortalService),
+                            m_activeRequestPath,
+                            QString::fromLatin1(kRequestIface),
+                            QStringLiteral("Response"),
+                            this,
+                            SLOT(onPortalResponse(uint, QVariantMap)));
+        }
+    });
 }
 
 void PortalFilePicker::onPortalResponse(uint response, const QVariantMap &results) {
@@ -169,7 +180,11 @@ void PortalFilePicker::onPortalResponse(uint response, const QVariantMap &result
         return;
     }
     const QUrl url(uris.first());
-    finishPending(url.isLocalFile() ? url.toLocalFile() : uris.first(), {});
+    if (!url.isLocalFile()) {
+        finishPending({}, QStringLiteral("Selected destination is not a local file"));
+        return;
+    }
+    finishPending(url.toLocalFile(), {});
 }
 
 void PortalFilePicker::onPortalOwnerChanged(const QString &, const QString &, const QString &) {

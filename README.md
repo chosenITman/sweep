@@ -1,10 +1,10 @@
-# Sweep `v1.1.0`
+# Sweep `v1.1.1`
 
 **A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool for [Omarchy](https://omarchy.org).**
 
 Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Sweep follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
 
-> **Version 1.1.0** — Production release with per-network baselines, opt-in native Tailscale scanning, interactive Audit Findings, and executive branded PDF/Print reports. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+> **Version 1.1.1** — Security, concurrency, SNMP/mDNS reliability, CLI/GUI parity, and UI/accessibility hardening release building on `v1.1.0` (per-network baselines, opt-in native Tailscale scanning, interactive Audit Findings, and executive branded PDF/Print reports). See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ![Sweep scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
 
@@ -123,7 +123,7 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `sweep subnets [--json]` | List active non-loopback IPv4 subnets |
 | `sweep wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
 | `sweep --help` / `-h` / `help` | Show CLI usage and options |
-| `sweep --version` / `-v` | Print version (`sweep 1.1.0`) |
+| `sweep --version` / `-v` | Print version (`sweep 1.1.1`) |
 
 ### `scan` Options
 

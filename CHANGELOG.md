@@ -2,6 +2,19 @@
 
 All notable changes to **Sweep** are documented in this file.
 
+## [1.1.1] — 2026-12-23
+
+### Security
+- **SSH & Launcher Hardening (`src/loopback.cpp`, `src/backend.cpp`):** Validated IPv4 targets, port bounds, and SSH usernames before invoking external tools; added `--` argument terminators and disabled SSH forwarding (`ForwardAgent=no`, `ForwardX11=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`) in opt-in `--loopback-ssh` fallback.
+- **CSV Formula Injection Protection (`src/report.cpp`):** Neutralized spreadsheet formula prefixes (`=`, `+`, `-`, `@`, `\t`, `\r`) on untrusted network-derived text cells before RFC 4180 quoting.
+- **SIP ALG Reflector Hardening (`server/sip-reflector/`):** Restricted `sip-reflector.py` to valid Sweep SIP `OPTIONS` payloads (`<= 768` bytes, non-privileged source ports != reflector port) with per-IP and global token-bucket rate limiting; hardened `sip-reflector.service` with `DynamicUser=yes` and systemd sandboxing.
+
+### Fixed
+- **Concurrency & Stability (`src/backend.{h,cpp}`, `src/scanner.{h,cpp}`, `src/sipalg.{h,cpp}`):** Replaced detached `std::thread` + non-thread-safe `QPointer` in `checkSipAlg` with a joinable cancellable worker thread; added monotonic scan generation IDs so rapid Stop/Scan cannot leak stale queued signals; made `stopScan()` non-blocking on the GUI thread; guarded async `FilePicker` callbacks with `QPointer` and switched `PortalFilePicker` to async D-Bus calls + local-URI validation.
+- **SNMP, mDNS, NetBIOS & Audit Reliability (`src/snmp.cpp`, `src/mdns.cpp`, `src/netbios.cpp`, `src/audit.cpp`, `src/tailscale.cpp`):** Fixed SNMP `udpExchange` timeout/CPU loop, added `SOCK_NONBLOCK`, port/`requestId` matching, C++17 UB-free BER integer codec, and per-walk SNMPv3 key caching; bounded mDNS drain loops and RFC 1035 DNS name lengths; bounded NetBIOS `rdataEnd` and verified UDP reply source IPs; fixed ICMP checksum endianness, chunked HTTP overflow guard, and NTP port deduplication.
+- **Reporting, Printing & CLI Parity (`src/cli.cpp`, `src/printer.cpp`, `src/report.cpp`, `src/backend.cpp`):** Fixed CLI `newlyDiscovered` baseline tracking to match GUI reports; standardized `provenance.snmpVersion` (`v2c`/`v3`/`none`); fixed missing named `--printer` silently falling back to another printer; ensured PDF `generatedAt` matches embedded SHA-256; eliminated chained `.arg()` placeholder collisions; cleared `--demo` state when launching a real scan; debounced live findings evaluation on the GUI thread.
+- **UI, Keyboard & Contrast Polish (`src/Main.qml`):** Fixed `Escape` being swallowed inside modal dialogs (`Modules`, `Profiles`, `Print`, `Audit Findings`); added `theme.accentForeground` contrast label to the highlighted `Print` button; widened SIP reflector input (fixing Danish clipping) and shortcuts key column; clamped modal dialog widths for narrow tiled windows; added a visible scrollbar and divider to the `Modules` dialog.
+
 ## [1.1.0] — 2026-12-20
 
 ### Added

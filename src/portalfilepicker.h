@@ -30,6 +30,7 @@ private:
 
     QDBusServiceWatcher m_watcher;
     QString m_activeRequestPath;
+    quint64 m_requestSeq = 0;
     std::function<void(const QString &, const QString &)> m_pendingCallback;
 };
 

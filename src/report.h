@@ -3,6 +3,7 @@
 #include "audit.h"
 #include "hostmodel.h"
 #include "inventory.h"
+#include "snmp.h"
 
 #include <QByteArray>
 #include <QJsonObject>
@@ -40,9 +41,12 @@ struct ReportBranding {
     }
 };
 
+// Canonical SNMP version label for report provenance ("v2c", "v3", or "none").
+QString formatSnmpVersionLabel(SnmpVersion version);
+
 // Scan-level metadata bundled into unified JSON, CSV, PDF, and Print audit reports.
 struct ReportContext {
-    QString appVersion = QStringLiteral("1.1.0");
+    QString appVersion = QStringLiteral("1.1.1");
     QString generatedAt; // ISO-8601 UTC (auto-populated if empty)
     QString range;
     int totalTargets = 0;

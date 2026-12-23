@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <atomic>
 #include <cstdint>
 
 namespace sweep {
@@ -27,6 +28,7 @@ SipAlgStatus evaluateSipAlgReply(const QByteArray &sentPayload,
 // to timeoutMs (default 2000 ms) for an exact echo reply.
 SipAlgStatus checkSipAlg(const QString &reflectorHost,
                          uint16_t reflectorPort = 5060,
-                         int timeoutMs = 2000);
+                         int timeoutMs = 2000,
+                         const std::atomic<bool> *cancel = nullptr);
 
 }  // namespace sweep
