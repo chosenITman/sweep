@@ -120,7 +120,6 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
   - `~/.local/share/applications/sweep.desktop`
   - `~/.local/share/icons/hicolor/scalable/apps/sweep.svg`
   - `~/.local/share/licenses/sweep/LICENSE`
-- **Offline USB transport bundle (outside the Git repo):** Packs `bin/sweep`, `share/`, `LICENSE`, `README.md`, `source/sweep-1.1.0.tar.gz`, `install-on-omarchy.sh` (prebuilt fast path with automatic offline source-compile fallback if Qt 6 ABI differs), and `uninstall-on-omarchy.sh`.
 - **User state directory (`~/.local/share/sweep/`):** `favorites.json`, `known-hosts.json`, `profiles.json`, and `settings.json` (all written atomically via `src/jsonstore.h`).
 - **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
 

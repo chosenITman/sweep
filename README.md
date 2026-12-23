@@ -283,20 +283,7 @@ To uninstall a local source install later:
 xargs rm -f < build/install_manifest.txt
 ```
 
-### 2. Offline USB Transfer (Other Omarchy Machines)
-
-To install on another Omarchy PC without Git or network access, use an offline USB bundle (`sweep-1.1.0-omarchy-usb.tar.gz`):
-
-```bash
-tar -xzf sweep-1.1.0-omarchy-usb.tar.gz
-./sweep-1.1.0-omarchy-usb/install-on-omarchy.sh
-```
-
-- **Fast path (~1s):** Installs the prebuilt Release binary directly into `~/.local`.
-- **Automatic offline fallback (~15s):** If the target machine runs a different Qt 6 ABI, `install-on-omarchy.sh` automatically compiles from the bundled source tarball and installs into `~/.local`.
-- **Uninstall:** Run `./sweep-1.1.0-omarchy-usb/uninstall-on-omarchy.sh` (preserves saved user data).
-
-### 3. System Package (Future)
+### 2. System Package (Future)
 
 When packaged upstream for Omarchy, the `PKGBUILD` lives in `omacom/omarchy-pkgs` rather than inside this repository. Remove any `~/.local` install first (`xargs rm -f < build/install_manifest.txt`) so the local `.desktop` entry does not shadow `/usr/share/applications/sweep.desktop`.
 
