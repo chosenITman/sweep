@@ -99,6 +99,7 @@
   "Ready": "Ready",
   "Removed %1 from favorites": "Removed %1 from favorites",
   "Report Branding (Optional)": "Report Branding (Optional)",
+  "Requires an external UDP 5060 SIP reflector server": "Requires an external UDP 5060 SIP reflector server",
   "Reset baseline": "Reset baseline",
   "Reset defaults": "Reset defaults",
   "SIP reflector host/IP (UDP 5060)": "SIP reflector host/IP (UDP 5060)",

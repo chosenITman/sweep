@@ -550,7 +550,21 @@ ApplicationWindow {
                     }
                 }
 
-                Item { Layout.fillWidth: true }
+                Label {
+                    objectName: "sipReflectorHint"
+                    visible: !sipAlgBadge.visible && win.width >= 760
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: qsTr("Requires an external UDP 5060 SIP reflector server")
+                    color: win.mutedColor
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+
+                Item {
+                    visible: sipAlgBadge.visible || win.width < 760
+                    Layout.fillWidth: true
+                }
             }
 
             // Column headers.

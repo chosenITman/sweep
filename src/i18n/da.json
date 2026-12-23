@@ -99,6 +99,7 @@
   "Ready": "Klar",
   "Removed %1 from favorites": "Fjernede %1 fra favoritter",
   "Report Branding (Optional)": "Rapportbranding (valgfrit)",
+  "Requires an external UDP 5060 SIP reflector server": "Kræver en ekstern UDP 5060 SIP-reflektorserver",
   "Reset baseline": "Nulstil baseline",
   "Reset defaults": "Nulstil standard",
   "SIP reflector host/IP (UDP 5060)": "SIP-reflektor vært/IP (UDP 5060)",
