@@ -73,7 +73,7 @@ Enable deep security and infrastructure auditing per scan in the **Modules** dia
 Test whether your gateway/router has a broken **SIP ALG** rewriting VoIP packets:
 - Enter your reflector IP or hostname in the **SIP reflector host/IP (UDP 5060)** bar (blank by default out of the box; remembered locally in `~/.local/share/sweep/settings.json` once entered) and click **Check SIP ALG**.
 - Sends a synthetic UDP 5060 SIP `OPTIONS` + SDP payload and compares the echoed bytes to report **`SIP ALG: OFF`** (clean passthrough), **`SIP ALG: ON`** (payload rewritten), or **`SIP ALG: TIMEOUT`**.
-- Includes a ready-to-deploy zero-dependency Python 3 reflector + systemd unit in [server/sip-reflector/](server/sip-reflector/README.md).
+- Includes a ready-to-deploy zero-dependency Python 3 reflector, systemd unit, and `install.sh` helper in [server/sip-reflector/](server/sip-reflector/README.md).
 
 ### 7. Desktop Workflow, Favorites, Profiles & Live Filtering
 - **Readable alternating device rows:** Subtle theme-aware alternating row tint adapts automatically to both dark and light Omarchy themes.

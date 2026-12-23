@@ -22,6 +22,28 @@ python3 sip-reflector.py [--host 0.0.0.0] [--port 5060]
 
 ## Quick Install (systemd)
 
+Use the included installer script to install `sip-reflector.py`, configure the hardened systemd unit, and start the service:
+
+```bash
+sudo ./install.sh
+```
+
+Custom bind address or UDP port:
+
+```bash
+sudo ./install.sh --host 0.0.0.0 --port 5060
+```
+
+Uninstall cleanly:
+
+```bash
+sudo ./install.sh --uninstall
+```
+
+### Manual Install
+
+If you prefer to install the files yourself without running `install.sh`:
+
 ```bash
 sudo install -m 0755 sip-reflector.py /usr/local/bin/sip-reflector.py
 sudo install -m 0644 sip-reflector.service /etc/systemd/system/sip-reflector.service
