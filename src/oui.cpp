@@ -161,6 +161,8 @@ bool OuiDatabase::loadSystemDefault() {
     static const QStringList kSystemPaths = {
         QStringLiteral("/usr/share/hwdata/oui.txt"),
         QStringLiteral("/usr/share/ieee-data/oui.txt"),
+        QStringLiteral("/var/lib/ieee-data/oui.txt"),
+        QStringLiteral("/usr/share/misc/oui.txt"),
     };
 
     bool loadedFromDisk = false;

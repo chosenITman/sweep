@@ -2,8 +2,8 @@
 Type=Application
 Name=Sweep
 Name[da]=Sweep
-Comment=Fast, native LAN scanner for Omarchy
-Comment[da]=Hurtig, indbygget LAN-scanner til Omarchy
+Comment=Fast, native Linux LAN scanner and network audit suite
+Comment[da]=Hurtig, indbygget Linux LAN-scanner og netværksrevisionspakke
 Exec=sweep
 Icon=sweep
 Terminal=false

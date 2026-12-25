@@ -9,8 +9,9 @@
 #include <QTimer>
 #include <QVariantMap>
 
-// Follows the Omarchy theme live: its whole palette, whether it is light or
-// dark, and Hyprland's window rounding as radius.
+// Follows the Omarchy theme live when present (palette, light/dark mode, and
+// Hyprland window rounding), and falls back cleanly to system Material dark/light
+// styling on GNOME, KDE, XFCE, Cinnamon, or headless Linux desktops.
 class Theme : public QObject {
     Q_OBJECT
     Q_PROPERTY(QColor accent READ accent NOTIFY changed)
@@ -40,6 +41,7 @@ public:
         bool light = false;
     };
     static Palette readThemeColors(const QString &path);
+    static Palette fallbackPalette(bool light);
 
 signals:
     void changed();
@@ -50,6 +52,7 @@ private:
     void refreshRounding();
 
     QString m_directory;
+    bool m_followSystemScheme = false;
     QHash<QString, QColor> m_colors;
     bool m_light = false;
     QFileSystemWatcher m_watcher;

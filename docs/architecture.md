@@ -18,7 +18,7 @@ Sweep follows the standard Omarchy single-binary layout with a flat `src/` direc
 - **`src/range.{h,cpp}`** — Parses CIDR (`/32`, `/31` RFC 3021, `<= /30`), `a.b.c.*` wildcards, full/short dash ranges, comma/semicolon/newline lists, single IPs, and opt-in Tailscale tokens (`tailscale`, `100.*`, `100.64.0.0/10`) into sorted, deduplicated host-order `quint32` targets (safety cap: 4,096 hosts); auto-detects active physical IPv4 subnets via `QNetworkInterface` (excluding `tailscale*` by default).
 - **`src/tailscale.{h,cpp}`** — Native `QLocalSocket` client querying `/run/tailscale/tailscaled.sock` (`/localapi/v0/status`) for opt-in Tailscale tailnet peer discovery without invoking any CLI binary or leaking Tailscale into client LAN scans.
 - **`src/arp.{h,cpp}`** — Parses Linux `/proc/net/arp` (`ATF_COM` `0x2` completed entries) with injectable path for offline tests and normalizes MACs to uppercase `AA:BB:CC:DD:EE:FF`.
-- **`src/oui.{h,cpp}`** — Streams `/usr/share/hwdata/oui.txt` or `/usr/share/ieee-data/oui.txt` directly from raw bytes into a 24-bit integer-keyed `QHash<quint32, QString>` on the worker thread, with an embedded vendor fallback table.
+- **`src/oui.{h,cpp}`** — Streams `/usr/share/hwdata/oui.txt`, `/usr/share/ieee-data/oui.txt`, `/var/lib/ieee-data/oui.txt`, or `/usr/share/misc/oui.txt` directly from raw bytes into a 24-bit integer-keyed `QHash<quint32, QString>` on the worker thread, with an embedded vendor fallback table.
 - **`src/netbios.{h,cpp}`** — Raw RFC 1002 UDP/137 `NBSTAT` node status query/parser extracting unique hostnames (`0x00`/`0x20`) and workgroups (group `0x00`).
 - **`src/mdns.{h,cpp}`** — Native RFC 6762 mDNS / DNS-SD over POSIX UDP/5353 (using QU unicast-response bit `0x8001` so no root bind is required), parsing compressed `PTR`, `SRV`, and `A` records with pointer-loop guards.
 - **`src/wol.{h,cpp}`** — Builds and transmits exact 102-byte Wake-on-LAN magic packets (`6x 0xFF` + `16x MAC`) over UDP broadcast (`SO_BROADCAST`).
@@ -30,9 +30,9 @@ Sweep follows the standard Omarchy single-binary layout with a flat `src/` direc
 - **`src/audit.{h,cpp}`** — Wave 1 & Wave 2 native network audit engine: TLS certificate inspection (`QSslSocket`), SSH/FTP/SMTP banners, SMB2 Negotiate codec & signing audit, UDP DNS/NTP probes, Linux Netlink `RTM_GETNEIGH` IPv6 neighbor discovery, baseline drift, RFC 2131 DHCP Discover/Offer rogue DHCP probe, gateway/DNS health, SNMP `BRIDGE-MIB`/`Q-BRIDGE-MIB` CAM + VLAN + routing table + Cisco CDP walks, and executive `evaluateAuditFindings()` engine.
 - **`src/printer.{h,cpp}`** — Native PDF export (`QPdfWriter` + `QTextDocument` + atomic `QSaveFile`) and CUPS printer discovery/printing (`QPrinterInfo` + `QPrinter`).
 - **`src/report.{h,cpp}`** — Shared 4-level report serializer (`Summary`, `Standard`, `Diagnostics`, `Full`) generating RFC 4180 CSV (6, 11, 15, or 25 columns), Schema v2 unified JSON with SHA-256 provenance, and executive document-standard HTML audit reports with optional `ReportBranding`.
-- **`src/jsonstore.h` / `src/favorites.{h,cpp}` / `src/history.{h,cpp}` / `src/profiles.{h,cpp}`** — Atomic `QSaveFile` JSON array and object persistence (`favorites.json`, `known-hosts.json`, `profiles.json`, `settings.json`) under `~/.local/share/sweep/`, plus automatic first-run migration from `~/.local/share/omalanscan/`.
+- **`src/jsonstore.h` / `src/favorites.{h,cpp}` / `src/history.{h,cpp}` / `src/profiles.{h,cpp}`** — Shared atomic byte & JSON array/object persistence (`saveBytesAtomically`, `QSaveFile`) for `favorites.json`, `known-hosts.json`, `profiles.json`, `settings.json`, CSV/JSON/PDF exports, plus automatic first-run migration from `~/.local/share/omalanscan/`.
 - **`src/filepicker.h` / `src/portalfilepicker.{h,cpp}`** — Abstract `FilePicker` and native `org.freedesktop.portal.FileChooser.SaveFile` D-Bus implementation with owner-change cleanup and fake injection for tests.
-- **`src/theme.{h,cpp}` / `src/translator.{h,cpp}` / `src/Main.qml`** — Single-window Omarchy Material UI tracking `Theme`, Hyprland rounding (`theme.radius`), `Translator` (`en.json`, `da.json`), and RTL layout live.
+- **`src/theme.{h,cpp}` / `src/translator.{h,cpp}` / `src/Main.qml`** — Single-window Material UI that tracks the Omarchy theme (`colors.toml`), Hyprland rounding (`theme.radius`), and language (`Translator`: `en.json`, `da.json`) live when present, and falls back gracefully on non-Omarchy/non-Hyprland desktops (GNOME, KDE, XFCE, Cinnamon, headless) to system dark/light Material palettes via `QStyleHints::colorScheme()` with zero runtime errors.
 
 ---
 
@@ -74,7 +74,7 @@ Sweep follows the standard Omarchy single-binary layout with a flat `src/` direc
 Triggered via expanded drawer buttons, row clicks, or keyboard shortcuts:
 
 - **HTTP / HTTPS / IPP (including custom web ports):** Open URL via `QDesktopServices::openUrl`
-- **SSH:** Launch user's terminal (`xdg-terminal-exec` or `$TERMINAL`) running `ssh <ip>`
+- **SSH:** Launch user's terminal (`xdg-terminal-exec`, `$TERMINAL`, or cross-distro fallbacks `x-terminal-emulator`, `ptyxis`, `kgx`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `mate-terminal`, `alacritty`, `kitty`, `ghostty`, `foot`, `xterm`) running `ssh -- <ip>`
 - **RDP:** Launch `remmina -c rdp://<ip>` (fallback: `xdg-open rdp://<ip>`)
 - **SMB:** Open `smb://<ip>` via `QDesktopServices::openUrl` (opens in Folio / default file manager)
 - **Wake-on-LAN (`W`):** Transmit 102-byte UDP magic packet to host MAC (works for offline Favorites too)
@@ -114,7 +114,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 
 ## Build, Installation & Distribution
 
-- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections` and link `sweep` with `-Wl,--gc-sections` (zero warnings under `-Wall -Wextra`, leaving binary stripping to `makepkg`).
+- **Release optimization (`CMakeLists.txt`):** Release builds compile with `-ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden`, enable LTO (`SWEEP_ENABLE_LTO=ON` when supported by the toolchain), and link `sweep` with `-Wl,--gc-sections -Wl,--as-needed` (zero warnings under `-Wall -Wextra`, leaving binary stripping to packagers). `SWEEP_BUILD_TESTS` (default `ON`) lets packagers skip `Qt6::Test` when needed.
 - **Local source install:** `bin/build && bin/test && cmake --install build --prefix ~/.local` installs:
   - `~/.local/bin/sweep`
   - `~/.local/share/applications/sweep.desktop`

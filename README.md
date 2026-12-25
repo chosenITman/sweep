@@ -1,8 +1,8 @@
 # Sweep `v1.1.1`
 
-**A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool for [Omarchy](https://omarchy.org).**
+**A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool — built for [Omarchy](https://omarchy.org) and cross-distro Linux desktops (Ubuntu, Debian, Fedora, Linux Mint, Arch).**
 
-Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. Sweep follows your Omarchy theme, Hyprland rounding, and language live while delivering deep Layer 2/3 diagnostics, SNMPv2c/v3 hardware & LLDP topology inventory, Wave 1 & Wave 2 security/infrastructure auditing, SIP ALG testing, progressive CSV/JSON exports, and printable PDF/CUPS audit reports.
+Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. On Omarchy/Hyprland, Sweep follows your theme, window rounding, and language live; on GNOME, KDE, XFCE, Cinnamon, or headless systems, it automatically falls back to clean Material dark/light styling with zero runtime errors.
 
 > **Version 1.1.1** — Security, concurrency, SNMP/mDNS reliability, CLI/GUI parity, and UI/accessibility hardening release building on `v1.1.0` (per-network baselines, opt-in native Tailscale scanning, interactive Audit Findings, and executive branded PDF/Print reports). See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
@@ -33,7 +33,7 @@ Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick i
 - **Automatic subnet detection & flexible targeting:** Auto-detects active physical LAN IPv4 subnets (excluding Tailscale tunnels by default so client scans stay clean) and accepts CIDR notation (`192.168.20.0/24`), wildcard `/24` shorthand (`192.168.20.*`), full or short dash ranges (`192.168.1.1-254`), comma/semicolon/newline-separated lists (`192.168.20.0/24, 10.10.0.10`), and single IPv4 hosts (safety cap: 4,096 targets per scan).
 - **Opt-in Tailscale tailnet scanning:** Explicitly selecting **Tailscale** from the subnet picker (or entering `tailscale`, `100.*`, or `100.64.0.0/10`) queries `tailscaled`'s local Unix socket (`/run/tailscale/tailscaled.sock`) natively via `QLocalSocket` to scan your actual tailnet peers with a dedicated isolated baseline—never auto-included in client LAN scans or client audit reports.
 - **Unprivileged reachability sweep:** Up to 64 worker threads combine Linux unprivileged `SOCK_DGRAM` ICMP echo sockets with concurrent non-blocking TCP probes (`80`, `443`, `22`, `445`, `3389`, `139`). Even firewalled hosts that drop ICMP are detected via TCP replies/RSTs and kernel ARP resolution.
-- **MAC & IEEE OUI vendor resolution:** Reads `/proc/net/arp` natively and resolves manufacturers against the system IEEE OUI database (`/usr/share/hwdata/oui.txt` or `/usr/share/ieee-data/oui.txt`) with an embedded fallback table.
+- **MAC & IEEE OUI vendor resolution:** Reads `/proc/net/arp` natively and resolves manufacturers against standard Linux IEEE OUI paths (`/usr/share/hwdata/oui.txt`, `/usr/share/ieee-data/oui.txt`, `/var/lib/ieee-data/oui.txt`, `/usr/share/misc/oui.txt`) with an embedded fallback table.
 - **Multi-protocol name resolution:** Resolves hostnames via Reverse DNS (`getnameinfo`), native RFC 1002 UDP 137 NetBIOS `NBSTAT` (hostname + workgroup), and native RFC 6762 mDNS / DNS-SD (`.local` hostnames and advertised services over UDP 5353 without requiring root).
 - **Service probing & banner summary:** Probes default or custom TCP ports concurrently and grabs short HTTP `<title>` or `Server` headers with strict size and timeout bounds.
 

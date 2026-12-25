@@ -1,4 +1,4 @@
-// sweep — fast, native Linux LAN scanner for Omarchy.
+// sweep — fast, native Linux LAN scanner and network audit suite.
 
 #include <QCoreApplication>
 #include <QGuiApplication>

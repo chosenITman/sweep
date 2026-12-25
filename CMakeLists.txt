@@ -9,7 +9,14 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network PrintSupport Qml Quick QuickControls2 DBus Test)
+option(SWEEP_BUILD_TESTS "Build Sweep offscreen test suite" ON)
+option(SWEEP_ENABLE_LTO "Enable link-time optimization in Release builds" ON)
+
+set(sweep_qt_components Core Gui Network PrintSupport Qml Quick QuickControls2 DBus)
+if(SWEEP_BUILD_TESTS)
+  list(APPEND sweep_qt_components Test)
+endif()
+find_package(Qt6 REQUIRED COMPONENTS ${sweep_qt_components})
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -20,19 +27,29 @@ target_include_directories(sweep_core PUBLIC src)
 target_link_libraries(sweep_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::PrintSupport Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus)
 target_compile_options(sweep_core PUBLIC -Wall -Wextra
-  $<$<CONFIG:Release>:-ffunction-sections -fdata-sections>)
+  $<$<CONFIG:Release>:-ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden>)
 
 add_executable(sweep src/main.cpp src/resources.qrc)
 target_link_libraries(sweep PRIVATE sweep_core)
 target_link_options(sweep PRIVATE
-  $<$<CONFIG:Release>:-Wl,--gc-sections>)
+  $<$<CONFIG:Release>:-Wl,--gc-sections -Wl,--as-needed>)
+
+if(SWEEP_ENABLE_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT sweep_ipo_supported OUTPUT sweep_ipo_error)
+  if(sweep_ipo_supported)
+    set_property(TARGET sweep_core sweep PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+  endif()
+endif()
 
 # The tests load the real Main.qml, so they carry the resources too.
-enable_testing()
-add_executable(sweep_tests tests/sweep_tests.cpp src/resources.qrc)
-target_link_libraries(sweep_tests PRIVATE sweep_core Qt6::Test)
-add_test(NAME sweep_tests COMMAND sweep_tests)
-set_tests_properties(sweep_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+if(SWEEP_BUILD_TESTS)
+  enable_testing()
+  add_executable(sweep_tests tests/sweep_tests.cpp src/resources.qrc)
+  target_link_libraries(sweep_tests PRIVATE sweep_core Qt6::Test)
+  add_test(NAME sweep_tests COMMAND sweep_tests)
+  set_tests_properties(sweep_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+endif()
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.

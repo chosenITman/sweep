@@ -1285,6 +1285,20 @@ private slots:
         QCOMPARE(theme.accentForeground(), QColor("black"));
         QVERIFY(!theme.light());
         QCOMPARE(theme.radius(), 0);
+        QVERIFY(theme.colors().contains("lighter_background"));
+
+        // Non-Omarchy Material Dark & Light fallback palettes stay complete and high-contrast.
+        const Theme::Palette dark = Theme::fallbackPalette(false);
+        QVERIFY(!dark.light);
+        QCOMPARE(dark.colors.value("background"), QColor("#0e0e10"));
+        QCOMPARE(dark.colors.value("lighter_background"), QColor("#18181c"));
+
+        const Theme::Palette light = Theme::fallbackPalette(true);
+        QVERIFY(light.light);
+        QCOMPARE(light.colors.value("background"), QColor("#f6f7f9"));
+        QCOMPARE(light.colors.value("lighter_background"), QColor("#ffffff"));
+        QCOMPARE(light.colors.value("foreground"), QColor("#1c1d21"));
+        QVERIFY(light.colors.value("accent").isValid());
     }
 
     void themeReadsThePalette() {

@@ -730,10 +730,38 @@ bool Backend::openService(const QString &serviceName, const QString &ip, int por
             return QProcess::startDetached(QStringLiteral("xdg-terminal-exec"),
                                            {QStringLiteral("ssh"), QStringLiteral("--"), safeIp});
         }
-        const QString terminal = qEnvironmentVariable("TERMINAL");
+        const QString terminal = qEnvironmentVariable("TERMINAL").trimmed();
         if (!terminal.isEmpty()) {
             return QProcess::startDetached(terminal,
                                            {QStringLiteral("-e"), QStringLiteral("ssh"), QStringLiteral("--"), safeIp});
+        }
+        struct TerminalCandidate {
+            const char *binary;
+            const char *execFlag;
+        };
+        static constexpr TerminalCandidate kFallbacks[] = {
+            {"x-terminal-emulator", "-e"},
+            {"ptyxis", "--"},
+            {"kgx", "-e"},
+            {"gnome-terminal", "--"},
+            {"konsole", "-e"},
+            {"xfce4-terminal", "-x"},
+            {"mate-terminal", "-x"},
+            {"alacritty", "-e"},
+            {"kitty", "-e"},
+            {"ghostty", "-e"},
+            {"foot", "-e"},
+            {"xterm", "-e"},
+        };
+        for (const TerminalCandidate &cand : kFallbacks) {
+            const QString bin = QString::fromLatin1(cand.binary);
+            if (!QStandardPaths::findExecutable(bin).isEmpty()) {
+                return QProcess::startDetached(bin,
+                                               {QString::fromLatin1(cand.execFlag),
+                                                QStringLiteral("ssh"),
+                                                QStringLiteral("--"),
+                                                safeIp});
+            }
         }
         setLastError(QStringLiteral("No terminal launcher found for SSH"));
         return false;
@@ -782,12 +810,9 @@ bool Backend::writeAtomicTextFile(const QString &filePath, const QByteArray &byt
         setLastError(QStringLiteral("Export path is empty"));
         return false;
     }
-    QSaveFile file(filePath);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)
-        || file.write(bytes) != bytes.size()
-        || !file.commit()) {
-        setLastError(file.errorString());
+    QString err;
+    if (!sweep::saveBytesAtomically(filePath, bytes, &err, QIODevice::WriteOnly | QIODevice::Text)) {
+        setLastError(err);
         return false;
     }
     setLastError({});

@@ -1,4 +1,5 @@
 #include "printer.h"
+#include "jsonstore.h"
 
 #include <QBuffer>
 #include <QMarginsF>
@@ -7,7 +8,6 @@
 #include <QPdfWriter>
 #include <QPrinter>
 #include <QPrinterInfo>
-#include <QSaveFile>
 #include <QTextDocument>
 
 namespace sweep {
@@ -57,17 +57,7 @@ bool exportAuditPdfToFile(const QString &html,
         return false;
     }
 
-    QSaveFile out(filePath);
-    out.setDirectWriteFallback(false);
-    if (!out.open(QIODevice::WriteOnly)) {
-        if (errorOut) *errorOut = out.errorString();
-        return false;
-    }
-    if (out.write(pdfBytes) != pdfBytes.size() || !out.commit()) {
-        if (errorOut) *errorOut = out.errorString();
-        return false;
-    }
-    return true;
+    return saveBytesAtomically(filePath, pdfBytes, errorOut);
 }
 
 bool printAuditToPrinter(const QString &html,

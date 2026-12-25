@@ -31,8 +31,11 @@ inline bool loadJsonArrayFile(const QString &path, QJsonArray *outArray) {
     return true;
 }
 
-// Writes a JSON array atomically via QSaveFile with direct-write fallback disabled.
-inline bool saveJsonArrayFile(const QString &path, const QJsonArray &array, QString *errorOut = nullptr) {
+// Writes raw bytes atomically via QSaveFile with direct-write fallback disabled.
+inline bool saveBytesAtomically(const QString &path,
+                                const QByteArray &payload,
+                                QString *errorOut = nullptr,
+                                QIODevice::OpenMode mode = QIODevice::WriteOnly) {
     const QFileInfo info(path);
     if (!QDir().mkpath(info.absolutePath())) {
         if (errorOut) {
@@ -41,22 +44,23 @@ inline bool saveJsonArrayFile(const QString &path, const QJsonArray &array, QStr
         return false;
     }
 
-    const QByteArray payload = QJsonDocument(array).toJson(QJsonDocument::Indented);
     QSaveFile file(path);
     file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    if (file.write(payload) != payload.size() || !file.commit()) {
+    if (!file.open(mode) || file.write(payload) != payload.size() || !file.commit()) {
         if (errorOut) {
             *errorOut = file.errorString();
         }
         return false;
     }
     return true;
+}
+
+// Writes a JSON array atomically via QSaveFile with direct-write fallback disabled.
+inline bool saveJsonArrayFile(const QString &path, const QJsonArray &array, QString *errorOut = nullptr) {
+    return saveBytesAtomically(path,
+                               QJsonDocument(array).toJson(QJsonDocument::Indented),
+                               errorOut,
+                               QIODevice::WriteOnly | QIODevice::Text);
 }
 
 // Loads a JSON object from path. Treats a missing file as an empty object (returns true).
@@ -79,30 +83,10 @@ inline bool loadJsonObjectFile(const QString &path, QJsonObject *outObject) {
 
 // Writes a JSON object atomically via QSaveFile with direct-write fallback disabled.
 inline bool saveJsonObjectFile(const QString &path, const QJsonObject &object, QString *errorOut = nullptr) {
-    const QFileInfo info(path);
-    if (!QDir().mkpath(info.absolutePath())) {
-        if (errorOut) {
-            *errorOut = QStringLiteral("Could not create directory: %1").arg(info.absolutePath());
-        }
-        return false;
-    }
-
-    const QByteArray payload = QJsonDocument(object).toJson(QJsonDocument::Indented);
-    QSaveFile file(path);
-    file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    if (file.write(payload) != payload.size() || !file.commit()) {
-        if (errorOut) {
-            *errorOut = file.errorString();
-        }
-        return false;
-    }
-    return true;
+    return saveBytesAtomically(path,
+                               QJsonDocument(object).toJson(QJsonDocument::Indented),
+                               errorOut,
+                               QIODevice::WriteOnly | QIODevice::Text);
 }
 
 // Copies legacy Omalanscan JSON stores into Sweep's data directory when not yet present.
@@ -134,12 +118,7 @@ inline int migrateLegacyDataDir(const QString &targetDir, const QString &legacyD
             continue;
         }
         const QByteArray payload = src.readAll();
-        if (!QDir().mkpath(targetDir)) {
-            break;
-        }
-        QSaveFile dst(dstPath);
-        dst.setDirectWriteFallback(false);
-        if (dst.open(QIODevice::WriteOnly) && dst.write(payload) == payload.size() && dst.commit()) {
+        if (saveBytesAtomically(dstPath, payload)) {
             ++migrated;
         }
     }

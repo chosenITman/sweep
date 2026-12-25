@@ -4,23 +4,51 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <cmath>
 
 namespace {
 
-// Without Omarchy: a dark surface and Omarchy's fallback yellow.
-const QHash<QString, QColor> &fallbackColors() {
+// Without Omarchy: clean Material Dark / Light fallback palettes.
+const QHash<QString, QColor> &fallbackDarkColors() {
     static const QHash<QString, QColor> colors{
-        {"accent", QColor("#FFD60A")},  {"background", QColor("#0e0e10")}, {"foreground", QColor("#e6e6e9")},
-        {"selection", QColor("#3a3a40")}, {"muted", QColor("#5c5c66")},    {"red", QColor("#f7768e")},
-        {"green", QColor("#9ece6a")},   {"yellow", QColor("#e0af68")},     {"orange", QColor("#ff9e64")},
-        {"blue", QColor("#7aa2f7")},    {"magenta", QColor("#bb9af7")},    {"cyan", QColor("#7dcfff")},
+        {"accent", QColor("#FFD60A")},             {"background", QColor("#0e0e10")},
+        {"lighter_background", QColor("#18181c")}, {"foreground", QColor("#e6e6e9")},
+        {"selection", QColor("#3a3a40")},          {"muted", QColor("#5c5c66")},
+        {"red", QColor("#f7768e")},                {"green", QColor("#9ece6a")},
+        {"yellow", QColor("#e0af68")},             {"orange", QColor("#ff9e64")},
+        {"blue", QColor("#7aa2f7")},               {"magenta", QColor("#bb9af7")},
+        {"cyan", QColor("#7dcfff")},
     };
     return colors;
+}
+
+const QHash<QString, QColor> &fallbackLightColors() {
+    static const QHash<QString, QColor> colors{
+        {"accent", QColor("#1a73e8")},             {"background", QColor("#f6f7f9")},
+        {"lighter_background", QColor("#ffffff")}, {"foreground", QColor("#1c1d21")},
+        {"selection", QColor("#d0d7e2")},          {"muted", QColor("#636875")},
+        {"red", QColor("#c62828")},                {"green", QColor("#2e7d32")},
+        {"yellow", QColor("#b26a00")},             {"orange", QColor("#d84315")},
+        {"blue", QColor("#1565c0")},               {"magenta", QColor("#7b1fa2")},
+        {"cyan", QColor("#00838f")},
+    };
+    return colors;
+}
+
+const QHash<QString, QColor> &fallbackColorsForMode(bool light) {
+    return light ? fallbackLightColors() : fallbackDarkColors();
+}
+
+bool desktopPrefersLight() {
+    if (auto *hints = QGuiApplication::styleHints())
+        return hints->colorScheme() == Qt::ColorScheme::Light;
+    return false;
 }
 
 // Older and hand-made themes name some colors differently. Each key takes the
@@ -45,12 +73,18 @@ double luminance(const QColor &c) {
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory),
+      m_followSystemScheme(directory.isEmpty()) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
+
+    if (m_followSystemScheme) {
+        if (auto *hints = QGuiApplication::styleHints())
+            connect(hints, &QStyleHints::colorSchemeChanged, this, [this] { reload(); });
+    }
 
     // Corners follow Hyprland's effective rounding, which themes and personal
     // overrides can both set, so ask hyprctl rather than reading its config.
@@ -78,10 +112,12 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     // Hyprland announces a reload on its event socket once the new values are
     // in effect (a theme switch, the user's own config), so ask again then
     // rather than polling.
+    const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
     const QString events = !hyprlandEvents.isEmpty() ? hyprlandEvents
-                         : hyprland ? qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/"
-                                          + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE") + "/.socket2.sock"
-                                    : QString();
+                         : (hyprland && !runtimeDir.isEmpty())
+                               ? runtimeDir + "/hypr/" + qEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")
+                                     + "/.socket2.sock"
+                               : QString();
     connect(&m_events, &QLocalSocket::readyRead, this, [this] {
         while (m_events.canReadLine())
             if (m_events.readLine().startsWith("configreloaded>>"))
@@ -166,15 +202,21 @@ Theme::Palette Theme::readThemeColors(const QString &path) {
     return palette;
 }
 
+Theme::Palette Theme::fallbackPalette(bool light) {
+    return Palette{fallbackColorsForMode(light), light};
+}
+
 QColor Theme::color(const QString &key) const {
     if (const auto it = m_colors.constFind(key); it != m_colors.constEnd())
         return *it;
-    return fallbackColors().value(key, fallbackColors().value("foreground"));
+    const auto &defaults = fallbackColorsForMode(m_light);
+    return defaults.value(key, defaults.value("foreground"));
 }
 
 QVariantMap Theme::colors() const {
     QVariantMap colors;
-    for (auto it = fallbackColors().begin(); it != fallbackColors().end(); ++it)
+    const auto &defaults = fallbackColorsForMode(m_light);
+    for (auto it = defaults.begin(); it != defaults.end(); ++it)
         colors.insert(it.key(), it.value());
     for (auto it = m_colors.begin(); it != m_colors.end(); ++it)
         colors.insert(it.key(), it.value());
@@ -197,15 +239,20 @@ void Theme::reload() {
     QString ancestor = m_directory;
     while (!QFileInfo::exists(ancestor) && ancestor != "/")
         ancestor = QFileInfo(ancestor).absolutePath();
-    QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    QStringList candidates{m_directory, m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    if (ancestor != "/") {
+        candidates.prepend(ancestor);
+        const QString parent = QFileInfo(ancestor).absolutePath();
+        if (!parent.isEmpty() && parent != "/")
+            candidates.prepend(parent);
+    }
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
             m_watcher.addPath(path);
 
     const Palette palette = readThemeColors(m_directory + "/theme/colors.toml");
-    const bool light = palette.colors.isEmpty() ? false : palette.light;
+    const bool light = palette.colors.isEmpty() ? (m_followSystemScheme && desktopPrefersLight()) : palette.light;
     if (palette.colors != m_colors || light != m_light) {
         m_colors = palette.colors;
         m_light = light;
