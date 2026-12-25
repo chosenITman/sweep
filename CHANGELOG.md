@@ -2,6 +2,21 @@
 
 All notable changes to **Sweep** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Cross-Distro Linux Packaging (`packaging/`):**
+  - Added `packaging/PKGBUILD` for the Arch User Repository (`sweep`, `x86_64`/`aarch64`, offscreen `check()`).
+  - Added `packaging/build-appimage.sh` using `linuxdeploy` and `linuxdeploy-plugin-qt` to bundle Qt 6 Core, Gui, Qml, Quick, Svg, Network, PrintSupport, and DBus into a compact, standalone `Sweep-x86_64.AppImage`.
+  - Added minimal POSIX-compliant `packaging/install.sh` fetching the latest GitHub Release (`chosenITman/sweep`), verifying `SHA256SUMS.txt`, installing to `/usr/local/bin/sweep` (root) or `~/.local/bin/sweep` (non-root) with `sweep.desktop` and `sweep.svg`, and optionally prompting to apply `setcap cap_net_raw+ep`.
+- **Automated Release Workflow (`.github/workflows/release.yml`):** Added a GitHub Actions workflow triggered on `v*` tags (and manual `workflow_dispatch`) on `ubuntu-22.04` + Qt 6.8 LTS to run offscreen tests, build `Sweep-x86_64.AppImage` with Release/LTO optimizations, generate `SHA256SUMS.txt`, and attach `Sweep-x86_64.AppImage`, `SHA256SUMS.txt`, and `install.sh` to the GitHub Release.
+- **Cross-Distro Desktop Fallbacks (`src/theme.{h,cpp}`, `src/translator.cpp`, `src/backend.cpp`, `src/oui.cpp`):**
+  - Added clean Material Dark & Light fallback palettes tracking `QStyleHints::colorScheme()` live on GNOME, KDE, XFCE, Cinnamon, and headless desktops (guarded for Qt < 6.5 compatibility) while keeping full live Omarchy theme and Hyprland rounding integration intact.
+  - Added cross-distro SSH terminal fallbacks (`x-terminal-emulator`, `ptyxis`, `kgx`, `gnome-terminal`, `konsole`, `xfce4-terminal`, `mate-terminal`, `alacritty`, `kitty`, `ghostty`, `foot`, `xterm`) after `xdg-terminal-exec` / `$TERMINAL`, and broadened system IEEE OUI lookup paths (`/var/lib/ieee-data/oui.txt`, `/usr/share/misc/oui.txt`).
+
+### Changed
+- **Release Binary Size & Code Cleanup (`CMakeLists.txt`, `src/jsonstore.h`, `src/backend.cpp`, `src/printer.cpp`):** Consolidated atomic `QSaveFile` writes into `sweep::saveBytesAtomically()`, enabled hidden symbol visibility (`-fvisibility=hidden -fvisibility-inlines-hidden`), `-Wl,--as-needed`, optional LTO (`SWEEP_ENABLE_LTO=ON`), and optional test building (`SWEEP_BUILD_TESTS=ON`), reducing Release binary size by ~15% (1.8 MB → 1.5 MB).
+
 ## [1.1.1] — 2026-12-23
 
 ### Security

@@ -272,6 +272,8 @@ Useful installer flags:
 - `--yes` / `--no-setcap` — auto-apply or skip the optional `cap_net_raw+ep` prompt
 - `--uninstall` — remove the installed binary, desktop entry, and icon
 
+Each tagged GitHub Release (`v*`) is built automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) on Ubuntu 22.04 + Qt 6.8 LTS and attaches `Sweep-x86_64.AppImage`, `SHA256SUMS.txt`, and `install.sh`.
+
 ### 2. Standalone AppImage (Build Locally)
 
 To build a compact, self-contained `dist/Sweep-x86_64.AppImage` locally (bundling Qt 6 Core, Gui, Qml, Quick, Svg, Network, PrintSupport, and DBus via `linuxdeploy` + `linuxdeploy-plugin-qt`):

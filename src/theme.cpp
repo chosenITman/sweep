@@ -46,8 +46,10 @@ const QHash<QString, QColor> &fallbackColorsForMode(bool light) {
 }
 
 bool desktopPrefersLight() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (auto *hints = QGuiApplication::styleHints())
         return hints->colorScheme() == Qt::ColorScheme::Light;
+#endif
     return false;
 }
 
@@ -82,8 +84,10 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
 
     if (m_followSystemScheme) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         if (auto *hints = QGuiApplication::styleHints())
             connect(hints, &QStyleHints::colorSchemeChanged, this, [this] { reload(); });
+#endif
     }
 
     // Corners follow Hyprland's effective rounding, which themes and personal
