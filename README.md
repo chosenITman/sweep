@@ -1,10 +1,10 @@
-# Sweep `v1.1.1`
+# Sweep `v1.2.0`
 
 **A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool — built for [Omarchy](https://omarchy.org) and cross-distro Linux desktops (Ubuntu, Debian, Fedora, Linux Mint, Arch).**
 
 Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. On Omarchy/Hyprland, Sweep follows your theme, window rounding, and language live; on GNOME, KDE, XFCE, Cinnamon, or headless systems, it automatically falls back to clean Material dark/light styling with zero runtime errors.
 
-> **Version 1.1.1** — Security, concurrency, SNMP/mDNS reliability, CLI/GUI parity, and UI/accessibility hardening release building on `v1.1.0` (per-network baselines, opt-in native Tailscale scanning, interactive Audit Findings, and executive branded PDF/Print reports). See [CHANGELOG.md](CHANGELOG.md) for full release notes.
+> **Version 1.2.0** — Cross-distro Linux distribution release (standalone portable `Sweep-x86_64.AppImage`, one-liner POSIX installer with automatic FUSE-less headless extraction, AUR `PKGBUILD`, automated GitHub Actions release pipeline, Material Dark/Light desktop fallbacks, and Release LTO size optimizations) while keeping full live Omarchy/Hyprland integration intact. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
 
 ![Sweep scanning a synthetic RFC 5737 subnet with expanded hardware, loopback, and LLDP drawer alongside Duplicate IP, Loopback, Favorite, Offline, and NEW host indicators](docs/screenshot.png)
 
@@ -123,7 +123,7 @@ Every CLI subcommand runs with zero X11/Wayland display-server requirement — s
 | `sweep subnets [--json]` | List active non-loopback IPv4 subnets |
 | `sweep wol <mac> [options]` | Send a 102-byte Wake-on-LAN magic packet |
 | `sweep --help` / `-h` / `help` | Show CLI usage and options |
-| `sweep --version` / `-v` | Print version (`sweep 1.1.1`) |
+| `sweep --version` / `-v` | Print version (`sweep 1.2.0`) |
 
 ### `scan` Options
 
@@ -268,7 +268,7 @@ curl -fsSL https://github.com/chosenITman/sweep/releases/latest/download/install
 ```
 
 Useful installer flags:
-- `--version v1.1.1` — pin a specific release tag
+- `--version v1.2.0` — pin a specific release tag
 - `--yes` / `--no-setcap` — non-interactive / quiet capability notice flags
 - `--uninstall` — remove the installed binary, extracted runtime (if any), desktop entry, and icon
 

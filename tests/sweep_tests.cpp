@@ -1248,7 +1248,7 @@ private slots:
 
         QByteArray out, err;
         QCOMPARE(runHeadless({"--version"}, &out, &err), 0);
-        QVERIFY(out.contains("sweep 1.1.1"));
+        QVERIFY(out.contains("sweep 1.2.0"));
 
         QCOMPARE(runHeadless({"--help"}, &out, &err), 0);
         QVERIFY(out.contains("sweep scan"));

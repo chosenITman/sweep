@@ -46,7 +46,7 @@ QString formatSnmpVersionLabel(SnmpVersion version);
 
 // Scan-level metadata bundled into unified JSON, CSV, PDF, and Print audit reports.
 struct ReportContext {
-    QString appVersion = QStringLiteral("1.1.1");
+    QString appVersion = QStringLiteral("1.2.0");
     QString generatedAt; // ISO-8601 UTC (auto-populated if empty)
     QString range;
     int totalTargets = 0;

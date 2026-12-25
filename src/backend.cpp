@@ -854,7 +854,7 @@ void Backend::exportJson(const QString &level) {
 sweep::ReportContext Backend::buildReportContext() const {
     sweep::ReportContext ctx;
     const QString ver = QCoreApplication::applicationVersion();
-    ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.1.1") : ver;
+    ctx.appVersion = ver.isEmpty() ? QStringLiteral("1.2.0") : ver;
     ctx.range = m_targetRange;
     ctx.totalTargets = m_totalCount;
     ctx.activeArpAvailable = m_scanner.lastActiveArpAvailable();

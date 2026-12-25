@@ -1,6 +1,6 @@
 # Maintainer: chosenITman <https://github.com/chosenITman/sweep>
 pkgname=sweep
-pkgver=1.1.1
+pkgver=1.2.0
 pkgrel=1
 pkgdesc='Fast, 100% native Linux LAN scanner, network audit suite, and headless CLI'
 arch=('x86_64' 'aarch64')

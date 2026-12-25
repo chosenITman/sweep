@@ -2,7 +2,7 @@
 # Universal POSIX installer for Sweep (AppImage from GitHub Releases).
 # Usage:
 #   curl -fsSL https://github.com/chosenITman/sweep/releases/latest/download/install.sh | sh
-#   sh install.sh [--version v1.1.1] [--yes | --no-setcap] [--uninstall]
+#   sh install.sh [--version v1.2.0] [--yes | --no-setcap] [--uninstall]
 set -eu
 
 REPO="${SWEEP_REPO:-chosenITman/sweep}"
@@ -20,7 +20,7 @@ Usage:
   install.sh [options]
 
 Options:
-  --version <tag>   Install a specific GitHub release tag (e.g. v1.1.1; default: latest)
+  --version <tag>   Install a specific GitHub release tag (e.g. v1.2.0; default: latest)
   --yes             Non-interactive install (accepted for script compatibility)
   --no-setcap       Skip capability notice (accepted for script compatibility)
   --uninstall       Remove installed Sweep binary, desktop entry, and icon

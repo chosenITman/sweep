@@ -264,7 +264,7 @@ QString grabHttpBanner(quint32 ipv4HostOrder, quint16 port, int timeoutMs) {
     }
 
     const QByteArray req = "GET / HTTP/1.0\r\nHost: " + ipv4ToString(ipv4HostOrder).toLatin1()
-        + "\r\nUser-Agent: Sweep/1.1.1\r\nConnection: close\r\n\r\n";
+        + "\r\nUser-Agent: Sweep/1.2.0\r\nConnection: close\r\n\r\n";
     if (::send(fd, req.constData(), static_cast<size_t>(req.size()), MSG_NOSIGNAL) <= 0) {
         ::close(fd);
         return {};

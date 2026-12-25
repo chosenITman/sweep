@@ -1,4 +1,4 @@
-# Sweep Architecture & Design Specification (`v1.1.1`)
+# Sweep Architecture & Design Specification (`v1.2.0`)
 
 ## Goal
 
@@ -177,7 +177,10 @@ All native networking modules live flat in `src/` under `namespace sweep` (auto-
 
 ## Release History & Roadmap
 
-### v1.1.1 — Current Release
+### v1.2.0 — Current Release
+- [x] **Cross-Distro Linux Distribution & Size Optimization:** Decoupled Arch/Omarchy/Hyprland assumptions with live Material Dark/Light fallbacks (`QStyleHints::colorScheme()`) and cross-distro terminal/OUI fallbacks while preserving full Omarchy integration; added Release LTO & hidden visibility optimizations (~15% smaller binary); added `packaging/PKGBUILD`, `packaging/build-appimage.sh` (Wayland EGL + headless fallback libs, 43 MB AppImage), POSIX `packaging/install.sh` (automatic FUSE-less headless extraction), and automated `.github/workflows/release.yml` on Ubuntu 22.04 + Qt 6.8 LTS.
+
+### v1.1.1
 - [x] **Security & Stability Hardening:** Hardened `--loopback-ssh` and `openService` launchers against option injection and SSH agent forwarding, added CSV formula injection protection, hardened `server/sip-reflector/` with payload validation + rate limiting + `DynamicUser=yes`, eliminated `checkSipAlg` detached-thread UAF, added scan generation IDs, made `stopScan()` and `PortalFilePicker` non-blocking, fixed SNMP socket/BER/v3 caching and mDNS/NetBIOS bounds, aligned CLI/GUI `newlyDiscovered` & `snmpVersion`, fixed modal `Escape` handling, and resolved UI contrast/clipping/narrow-window dialog issues.
 
 ### v1.1.0
@@ -189,5 +192,5 @@ All native networking modules live flat in `src/` under `namespace sweep` (auto-
 - [x] **Omarchy Polish & Post-1.0 Enhancements:** Live `Theme`, Hyprland rounding, `Translator` (`en.json`, `da.json`), RTL mirroring, `xdg-desktop-portal` file picker, per-network baselines + fresh scan controls, opt-in native Tailscale peer discovery (`/run/tailscale/tailscaled.sock`), interactive Audit Findings dialog, executive PDF/Print styling + optional local Report Branding, 36/36 offscreen tests passing with zero warnings
 
 ### Future Ideas (Not Scheduled)
-- Cross-distro packaging (AppImage / Flatpak / `.deb` for Ubuntu, Linux Mint, Fedora)
-- Upstream publication to GitHub and `omacom/omarchy-pkgs`
+- Flatpak / native `.deb` & `.rpm` packages
+- Upstream publication to `omacom/omarchy-pkgs` and AUR
