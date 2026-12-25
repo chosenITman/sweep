@@ -121,7 +121,10 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
   - `~/.local/share/icons/hicolor/scalable/apps/sweep.svg`
   - `~/.local/share/licenses/sweep/LICENSE`
 - **User state directory (`~/.local/share/sweep/`):** `favorites.json`, `known-hosts.json`, `profiles.json`, and `settings.json` (all written atomically via `src/jsonstore.h`).
-- **Packaging invariant:** Per `omarchy-make-app`, no `PKGBUILD` or `bin/install` is committed in this repository; distribution packages belong in `omacom/omarchy-pkgs`.
+- **Cross-distro packaging (`packaging/`):**
+  - `packaging/PKGBUILD` — Arch User Repository (`sweep`) recipe building from tagged release tarballs with offscreen `check()` verification.
+  - `packaging/build-appimage.sh` — Builds a compact standalone `dist/Sweep-x86_64.AppImage` using `linuxdeploy` and `linuxdeploy-plugin-qt` (bundling Qt 6 Core, Gui, Qml, Quick, Svg, Network, PrintSupport, and DBus; FUSE-free via `APPIMAGE_EXTRACT_AND_RUN=1`).
+  - `packaging/install.sh` — Minimal POSIX-compliant universal Linux installer that downloads the latest GitHub Release (`chosenITman/sweep`), verifies `SHA256SUMS.txt`, installs to `/usr/local/bin/sweep` (root) or `~/.local/bin/sweep` (non-root) with `sweep.desktop` and `sweep.svg`, and optionally prompts to apply `setcap cap_net_raw+ep`.
 
 ---
 

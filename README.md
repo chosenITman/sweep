@@ -259,9 +259,39 @@ Preview the desktop UI or capture screenshots using synthetic RFC 5737 hosts (`1
 
 ## Build, Test & Installation
 
-### 1. Build & Install from Source (Omarchy / Arch)
+### 1. Universal Linux Installer (Ubuntu, Debian, Fedora, Linux Mint, Arch)
 
-Omarchy ships all required build and runtime dependencies (`base-devel`, `cmake`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`):
+Install the latest standalone `Sweep-x86_64.AppImage`, desktop launcher entry (`sweep.desktop`), and SVG icon (`sweep.svg`) in one command (installs to `~/.local/bin/sweep` as a normal user, or `/usr/local/bin/sweep` as root, verifies `SHA256SUMS.txt`, and optionally prompts to apply `setcap cap_net_raw+ep`):
+
+```bash
+curl -fsSL https://github.com/chosenITman/sweep/releases/latest/download/install.sh | sh
+```
+
+Useful installer flags:
+- `--version v1.1.1` — pin a specific release tag
+- `--yes` / `--no-setcap` — auto-apply or skip the optional `cap_net_raw+ep` prompt
+- `--uninstall` — remove the installed binary, desktop entry, and icon
+
+### 2. Standalone AppImage (Build Locally)
+
+To build a compact, self-contained `dist/Sweep-x86_64.AppImage` locally (bundling Qt 6 Core, Gui, Qml, Quick, Svg, Network, PrintSupport, and DBus via `linuxdeploy` + `linuxdeploy-plugin-qt`):
+
+```bash
+./packaging/build-appimage.sh
+```
+
+### 3. Arch Linux / Omarchy (AUR `PKGBUILD`)
+
+An Arch User Repository recipe is included in [packaging/PKGBUILD](packaging/PKGBUILD). To build and install an Arch package locally:
+
+```bash
+cd packaging
+makepkg -si
+```
+
+### 4. Build & Install from Source
+
+Omarchy and Arch ship all required build and runtime dependencies (`base-devel`, `cmake`, `qt6-base`, `qt6-declarative`, `qt6-svg`, `qt6-wayland`). On Debian/Ubuntu/Linux Mint install `build-essential cmake qt6-base-dev qt6-declarative-dev libqt6svg6 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts`; on Fedora install `gcc-c++ cmake qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg`.
 
 ```bash
 bin/build
@@ -269,7 +299,7 @@ bin/test
 cmake --install build --prefix ~/.local
 ```
 
-This installs the single standalone binary (`~/.local/bin/sweep`), desktop entry (`~/.local/share/applications/sweep.desktop`), radar icon (`~/.local/share/icons/hicolor/scalable/apps/sweep.svg`), and license so **Sweep** appears in the Omarchy app launcher (`Super + Space`) and on your `PATH`.
+This installs the single standalone binary (`~/.local/bin/sweep`), desktop entry (`~/.local/share/applications/sweep.desktop`), radar icon (`~/.local/share/icons/hicolor/scalable/apps/sweep.svg`), and license so **Sweep** appears in your application launcher and on your `PATH`.
 
 Optional capability for raw `AF_PACKET` active ARP probing (passive ARP, MAC flapping, SNMP ARP walks, and all other features work unprivileged without this):
 
@@ -282,10 +312,6 @@ To uninstall a local source install later:
 ```bash
 xargs rm -f < build/install_manifest.txt
 ```
-
-### 2. System Package (Future)
-
-When packaged upstream for Omarchy, the `PKGBUILD` lives in `omacom/omarchy-pkgs` rather than inside this repository. Remove any `~/.local` install first (`xargs rm -f < build/install_manifest.txt`) so the local `.desktop` entry does not shadow `/usr/share/applications/sweep.desktop`.
 
 ---
 
