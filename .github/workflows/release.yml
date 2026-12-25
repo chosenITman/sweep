@@ -31,6 +31,7 @@ jobs:
             libcups2-dev \
             libdbus-1-dev \
             libgl1-mesa-dev \
+            librsvg2-bin \
             libvulkan-dev \
             libwayland-dev \
             libxcb-cursor0 \
@@ -57,10 +58,15 @@ jobs:
         run: |
           ./packaging/build-appimage.sh
 
-      - name: Smoke-test AppImage CLI (FUSE-free)
+      - name: Smoke-test AppImage CLI, offscreen GUI, and headless PDF (FUSE-free)
         run: |
           APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Sweep-x86_64.AppImage --version
           APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Sweep-x86_64.AppImage --help >/dev/null
+          APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Sweep-x86_64.AppImage scan 127.0.0.1 --no-mdns --no-names --no-services --pdf /tmp/sweep-ci.pdf
+          test -s /tmp/sweep-ci.pdf
+          APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen OMARCHY_LOOK_SCREENSHOT=/tmp/sweep-ci.png OMARCHY_LOOK_SIZE=960x640 OMARCHY_LOOK_DELAY_MS=400 ./dist/Sweep-x86_64.AppImage --demo
+          test -s /tmp/sweep-ci.png
+          rm -f /tmp/sweep-ci.pdf /tmp/sweep-ci.png
 
       - name: Prepare installer and SHA-256 checksums
         run: |

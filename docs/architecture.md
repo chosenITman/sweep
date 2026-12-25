@@ -124,7 +124,7 @@ See [docs/modules-and-exports.md](modules-and-exports.md) for full CSV columns, 
 - **Cross-distro packaging (`packaging/`):**
   - `packaging/PKGBUILD` — Arch User Repository (`sweep`) recipe building from tagged release tarballs with offscreen `check()` verification.
   - `packaging/build-appimage.sh` — Builds a compact standalone `dist/Sweep-x86_64.AppImage` using `linuxdeploy` and `linuxdeploy-plugin-qt` (bundling Qt 6 Core, Gui, Qml, Quick, Svg, Network, PrintSupport, and DBus; FUSE-free via `APPIMAGE_EXTRACT_AND_RUN=1`).
-  - `packaging/install.sh` — Minimal POSIX-compliant universal Linux installer that downloads the latest GitHub Release (`chosenITman/sweep`), verifies `SHA256SUMS.txt`, installs to `/usr/local/bin/sweep` (root) or `~/.local/bin/sweep` (non-root) with `sweep.desktop` and `sweep.svg`, and optionally prompts to apply `setcap cap_net_raw+ep`.
+  - `packaging/install.sh` — Minimal POSIX-compliant universal Linux installer that downloads the latest GitHub Release (`chosenITman/sweep`), verifies `SHA256SUMS.txt`, probes unprivileged FUSE availability (falling back automatically to an extracted runtime in `lib/sweep` + wrapper script on headless servers/containers without `fusermount`), and installs `sweep`, `sweep.desktop`, and `sweep.svg`.
 
 ---
 

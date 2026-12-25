@@ -259,9 +259,9 @@ Preview the desktop UI or capture screenshots using synthetic RFC 5737 hosts (`1
 
 ## Build, Test & Installation
 
-### 1. Universal Linux Installer (Ubuntu, Debian, Fedora, Linux Mint, Arch)
+### 1. Universal Linux Installer (Ubuntu, Debian, Fedora, Linux Mint, Arch — Desktop & Headless Server)
 
-Install the latest standalone `Sweep-x86_64.AppImage`, desktop launcher entry (`sweep.desktop`), and SVG icon (`sweep.svg`) in one command (installs to `~/.local/bin/sweep` as a normal user, or `/usr/local/bin/sweep` as root, verifies `SHA256SUMS.txt`, and optionally prompts to apply `setcap cap_net_raw+ep`):
+Install the latest standalone `Sweep-x86_64.AppImage`, desktop launcher entry (`sweep.desktop`), and SVG icon (`sweep.svg`) in one command (installs to `~/.local/bin/sweep` as a normal user, or `/usr/local/bin/sweep` as root, verifies `SHA256SUMS.txt`, and automatically falls back to an extracted runtime in `lib/sweep` on headless servers/containers without unprivileged FUSE):
 
 ```bash
 curl -fsSL https://github.com/chosenITman/sweep/releases/latest/download/install.sh | sh
@@ -269,8 +269,10 @@ curl -fsSL https://github.com/chosenITman/sweep/releases/latest/download/install
 
 Useful installer flags:
 - `--version v1.1.1` — pin a specific release tag
-- `--yes` / `--no-setcap` — auto-apply or skip the optional `cap_net_raw+ep` prompt
-- `--uninstall` — remove the installed binary, desktop entry, and icon
+- `--yes` / `--no-setcap` — non-interactive / quiet capability notice flags
+- `--uninstall` — remove the installed binary, extracted runtime (if any), desktop entry, and icon
+
+*(Standard LAN discovery works completely unprivileged. For optional raw `AF_PACKET` active duplicate-IP ARP probing, run `sudo sweep ...` with the standalone bundle, or apply `sudo setcap cap_net_raw+ep /usr/bin/sweep` on a native AUR / CMake build — file capabilities are not applied to bundled AppImages because Linux `AT_SECURE` blocks `$ORIGIN`/`LD_LIBRARY_PATH`.)*
 
 Each tagged GitHub Release (`v*`) is built automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) on Ubuntu 22.04 + Qt 6.8 LTS and attaches `Sweep-x86_64.AppImage`, `SHA256SUMS.txt`, and `install.sh`.
 
