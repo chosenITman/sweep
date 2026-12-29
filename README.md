@@ -2,6 +2,8 @@
 
 **A fast, 100% native Linux LAN scanner, full network audit suite, and headless CLI tool — built for [Omarchy](https://omarchy.org) and cross-distro Linux desktops (Ubuntu, Debian, Fedora, Linux Mint, Arch).**
 
+**Website & Downloads:** [syslinktx.com/sweep](https://syslinktx.com/sweep/)
+
 Inspired by Famatech's **Advanced IP Scanner** and built in C++17 + Qt 6 Quick into a single standalone binary — **not** a wrapper around `nmap`, `arp-scan`, `fping`, or external CLI scanners. On Omarchy/Hyprland, Sweep follows your theme, window rounding, and language live; on GNOME, KDE, XFCE, Cinnamon, or headless systems, it automatically falls back to clean Material dark/light styling with zero runtime errors.
 
 > **Version 1.2.0** — Cross-distro Linux distribution release (standalone portable `Sweep-x86_64.AppImage`, one-liner POSIX installer with automatic FUSE-less headless extraction, AUR `PKGBUILD`, automated GitHub Actions release pipeline, Material Dark/Light desktop fallbacks, and Release LTO size optimizations) while keeping full live Omarchy/Hyprland integration intact. See [CHANGELOG.md](CHANGELOG.md) for full release notes.
